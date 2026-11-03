@@ -5,7 +5,7 @@ contributor. Read it before changing code. It records the project owner's
 context and learning needs, what the project is meant to become, what has
 actually been implemented, and the safest next steps.
 
-**Last updated:** 2026-11-03 (case manifest/report export added; docs reflect the current CLI, ext workflow, and GUI export state)  
+**Last updated:** 2026-11-03 (optional TSK-backed NTFS allocated inventory added)
 **Repository:** `/home/nikunj/FileRelic`  
 **Project owner:** Nikunj, a student working on FileRelic with three other
 group members. Nikunj is learning software engineering and low-level storage
@@ -13,9 +13,10 @@ concepts while the project is being built.
 
 ## Current application state (2026-11-03)
 
-FileRelic is a read-only image inspector with a CLI and a Qt GUI over one shared
-core library. It is **not yet** a recovery tool: no file inventory beyond the
-ext root directory, no content reading, no extraction, no hashing, no case file.
+FileRelic is a read-only disk-image inspection and limited recovery tool with a
+CLI and Qt GUI over one shared core library. Ext2/3/4 supports directory/file
+access and controlled deleted-file recovery; optional TSK supports allocated
+NTFS directory inventory only.
 
 Working:
 
@@ -23,6 +24,11 @@ Working:
   and validation, including GPT CRC checks.
 - Probable-signature detection for NTFS, APFS, XFS, ext-family, Btrfs (a
   signature is evidence, not "support").
+- Optional TSK 4.11.1+ adapter for recursively inventorying allocated NTFS
+  paths and metadata through a bounded `ReadOnlySource` callback. NTFS MFT
+  addresses and sequence numbers are preserved. Deleted recovery, content
+  extraction, and interactive NTFS browsing are not supported. CMake discovers
+  TSK through pkg-config; without it, NTFS remains signature-only.
 - An ext2/3/4 metadata reader: superblock; group descriptors (32- and 64-bit);
   inodes in any block group; ext4 extent trees including index levels; multi-block
   root directory. Validated against `debugfs` on two real `mke2fs` images
@@ -50,8 +56,9 @@ Working:
   filesystems instead of silently omitting them; only valid ext2/3/4 partitions can be browsed.
 - Case manifest/report layer: a shared `src/case_manifest.*` helper writes a versioned JSON manifest
   from the `InspectionReport` and GUI action records; the CLI exposes `filerelic report <image> [output.json]`.
-- NTFS adapter contract: a conservative `src/ntfs_adapter.*` status module documents the current design
-  boundary, with a clear limitation that NTFS inventory and deleted-file recovery remain future work.
+- NTFS inventory is included in `inspect` reports when TSK is enabled; a
+  disposable `mkntfs`-generated volume is covered by the optional CTest
+  integration test `ntfs-tsk-inventory`.
 - Synthetic fixtures in `testdata/` (generator `tools/create_practice_image.py`)
   and generated real ext4 images (`tools/create_real_ext4_fixture.py`, git-ignored,
   Linux + e2fsprogs) checked by `tools/verify_real_ext4.py`.
@@ -104,9 +111,9 @@ Windows/macOS builds, or full automated coverage of ext4 parsing and recovery.
 
 ## Recommended next sequence
 
-1. **NTFS inventory:** the TSK research and contract notes are complete, but there
-   is no real NTFS parser/adapter yet. Implement inventory behind FileRelic's own
-   types and validate it on controlled images before making support claims.
+1. **NTFS validation:** compare more controlled NTFS images against `fls` and
+   `ntfsinfo`; interactive browsing and file-content access are separate future
+   capabilities and need their own fixtures.
 2. **Cross-platform validation:** build and package on Windows and macOS (only
    Linux has been built); keep APFS encryption, XFS, Btrfs, snapshots, and TRIM
    limits explicit.

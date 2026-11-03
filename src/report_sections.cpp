@@ -47,6 +47,11 @@ std::string describe_contents(const PartitionInfo& partition) {
         text += " file system";
         if (!fs.volume_label.empty() && fs.volume_label != "(none)") text += " named \"" + fs.volume_label + "\"";
         text += " - files can be listed and extracted";
+    } else if (fs.kind == FileSystemKind::ntfs && fs.root_directory.attempted
+               && fs.root_directory.limitation.empty()) {
+        text += " (allocated metadata inventory available; content extraction is not supported)";
+    } else if (fs.kind == FileSystemKind::ntfs && fs.root_directory.attempted) {
+        text += " (TSK could not read the inventory)";
     } else {
         text += " (recognized by its signature only - FileRelic cannot read its files yet)";
     }
@@ -165,7 +170,9 @@ ReportSection listing_section(const PartitionInfo& partition) {
     const DirectoryListing& listing = partition.file_system.root_directory;
     ReportSection section;
     section.kind = ReportSectionKind::directory_listing;
-    section.title = "Top-level files and folders - " + partition_label(partition);
+    section.title = partition.file_system.kind == FileSystemKind::ntfs
+        ? "Allocated NTFS inventory - " + partition_label(partition)
+        : "Top-level files and folders - " + partition_label(partition);
     section.severity = listing.limitation.empty() ? Severity::info : Severity::warning;
 
     std::size_t total = 0;
@@ -178,14 +185,17 @@ ReportSection listing_section(const PartitionInfo& partition) {
         std::string value = describe_inode_kind(inode.kind);
         if (inode.size_bytes && inode.kind == InodeKind::regular_file) value += ", " + format_size_short(*inode.size_bytes);
         std::string detail = "inode " + std::to_string(entry.inode_number);
+        if (entry.sequence_number) detail += ", sequence " + std::to_string(*entry.sequence_number);
         if (inode.mapping == DataMapping::extent_tree) {
             detail += ", " + plural(inode.extents.size(), "extent", "extents");
         }
         if (inode.first_data_block) detail += ", first block " + format_count(*inode.first_data_block);
         if (!inode.limitation.empty()) value += " (note: " + inode.limitation + ")";
-        section.rows.push_back({entry.name + (inode.kind == InodeKind::directory ? "/" : ""), value, false, detail});
+        const std::string label = entry.path.empty() ? entry.name : entry.path;
+        section.rows.push_back({label + (inode.kind == InodeKind::directory ? "/" : ""), value, false, detail});
     }
-    section.summary = total == 0 ? "This folder is empty." : plural(total, "item", "items") + " at the top level.";
+    section.summary = total == 0 ? "No allocated entries were found."
+                                 : plural(total, "allocated entry", "allocated entries") + " listed.";
     if (total > max_listed_items) {
         section.notes.push_back("...and " + std::to_string(total - max_listed_items)
                                 + " more. Use the `filerelic ls` command to see them all.");

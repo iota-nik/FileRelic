@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "ext_reader.h"
+#include "ntfs_adapter.h"
 
 namespace filerelic {
 namespace {
@@ -46,7 +47,9 @@ FileSystemInfo detect_file_system(ReadOnlySource& source, std::uint64_t partitio
     return info;
 }
 
-FileSystemInfo inspect_file_system(ScanContext& context, std::uint64_t partition_start) {
+FileSystemInfo inspect_file_system(ScanContext& context,
+                                   std::uint64_t partition_start,
+                                   std::uint64_t partition_length) {
     FileSystemInfo file_system = detect_file_system(context.source, partition_start);
     if (file_system.signature_found) {
         context.trace("  File system: " + file_system.label);
@@ -56,6 +59,19 @@ FileSystemInfo inspect_file_system(ScanContext& context, std::uint64_t partition
     }
     if (file_system.kind == FileSystemKind::ext_family) {
         read_ext_metadata(context, partition_start, file_system);
+    } else if (file_system.kind == FileSystemKind::ntfs) {
+        std::string error;
+        if (inventory_ntfs(context.source, partition_start, partition_length,
+                           file_system.root_directory, error)) {
+            file_system.variant = "NTFS";
+            file_system.label = "NTFS (TSK allocated inventory)";
+            file_system.limitations.push_back(
+                "Only allocated names and metadata are listed; deleted-file recovery and content extraction are not supported.");
+        } else {
+            file_system.limitations.push_back(error);
+            file_system.root_directory.attempted = true;
+            file_system.root_directory.limitation = error;
+        }
     }
     return file_system;
 }

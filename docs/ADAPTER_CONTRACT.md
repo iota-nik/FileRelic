@@ -1,8 +1,7 @@
-# Filesystem adapter contract (DRAFT for group review)
+# Filesystem adapter boundary
 
-Status: **proposal, not implemented.** Nothing in the code uses this yet. Freeze
-it before writing the Sleuth Kit (TSK) adapter. Goal: no third-party type ever
-appears in `image_inspector.h`, the CLI, or the GUI.
+Status: **implemented for allocated NTFS inventory.** TSK remains private to
+`src/ntfs_adapter.cpp`; public result models and UI code use FileRelic types.
 
 ## What exists today
 
@@ -15,48 +14,30 @@ zero-fills reused blocks, PARTIAL status, journal fallback). That is a working r
 adapter must report for deleted entries: name evidence plus an honest status, and a recovery result
 that separates "bytes read" from "proven original".
 
-## Proposed interface
+## Implemented NTFS capability
 
-```cpp
-struct VolumeRange { std::uint64_t start_byte; std::uint64_t length_bytes; };
-
-enum class Capability {
-    detect, list_allocated, list_deleted_metadata, read_file_content, checksum_verify
-};
-
-struct AdapterInfo {
-    std::string id;                    // "builtin-ext-fixture", "tsk"
-    std::string version;
-    std::vector<Capability> supported; // per adapter AND per filesystem, never one bool
-};
-
-class FileSystemAdapter {
-public:
-    virtual ~FileSystemAdapter() = default;
-    virtual AdapterInfo info() const = 0;
-    // Fills FileSystemInfo (incl. limitations) for one volume. Read-only.
-    virtual bool inspect(ReadOnlySource& source, VolumeRange volume,
-                         FileSystemInfo& out) = 0;
-    // Later: enumerate(volume, callback) -> FileEntry records; read(entry) -> bytes.
-};
-```
+`inventory_ntfs(ReadOnlySource&, start, length, DirectoryListing&, error)` opens
+TSK through its external-image callback. The callback translates partition-relative
+TSK offsets to bounded `ReadOnlySource` reads; TSK never opens the image path.
+Allocated entries are recursively collected up to 100,000 records. Each record
+retains its full 64-bit MFT address, NTFS sequence number, path, type, and size.
 
 ## Rules
 
 1. Adapters read only through `ReadOnlySource` (TSK needs a custom `TSK_IMG_INFO`
    backed by it, so it never opens the path itself).
-2. TSK headers and types stay inside `adapters/tsk/`.
+2. TSK headers and types stay inside `src/ntfs_adapter.cpp`.
 3. Each adapter maps into FileRelic structs; unknown stays unknown.
-4. Capabilities are reported honestly: listing deleted metadata is not
-   recovery; recovery is claimed only after fixture evidence.
+4. Only allocated inventory is implemented for NTFS. Deleted metadata,
+   extraction, and recovery are not supported or implied.
 5. Warnings and limitations go into the report, never silently dropped.
 
-## Open questions for the group
+## Deferred work
 
 - Does the ext reader become a "builtin" adapter, or stay a teaching fixture reader?
 - Callback vs. vector for large directory listings?
-- How is a `FileEntry` identified across adapters (inode / MFT ref / path)?
+- NTFS path browsing and file-content access require additional adapter APIs and fixtures.
 
-## TSK adapter note (checked 2026-11-03)
-
-The live TSK source and Ubuntu package metadata (`libtsk-dev` 4.11.1) show a strong candidate for a follow-on adapter layer, but not a replacement for FileRelic's owned reader. The practical adapter contract remains: TSK stays in a narrow adapter module, reads through an image wrapper, and converts its output into FileRelic's typed structs with honest warnings and limitations. See `docs/TSK_FINDINGS.md` for the full written recommendation.
+The adapter was validated against TSK 4.11.1. CMake discovers TSK through pkg-config
+and requires 4.11.1 or newer. See `docs/TSK_FINDINGS.md` for dependency and license
+considerations.

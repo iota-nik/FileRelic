@@ -28,6 +28,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <filesystem>
+#include <limits>
 
 #include "report_format.h"
 
@@ -678,7 +679,8 @@ void MainWindow::candidatesFinished() {
         auto* item = new QListWidgetItem(label, candidateList_);
         item->setIcon(style()->standardIcon(directory ? QStyle::SP_DirIcon : QStyle::SP_FileIcon));
         item->setData(candidate_path_role, fullPath);
-        item->setData(candidate_inode_role, entry.inode_number);
+        item->setData(candidate_inode_role,
+                      QVariant::fromValue<qulonglong>(static_cast<qulonglong>(entry.inode_number)));
         item->setData(candidate_deleted_role, false);
         item->setData(candidate_directory_role, directory);
     }
@@ -740,7 +742,13 @@ void MainWindow::extractSelectedCandidate() {
 
     pendingExtractionPath_ = item->data(candidate_path_role).toString();
     pendingExtractionDeleted_ = item->data(candidate_deleted_role).toBool();
-    const std::uint32_t inodeNumber = item->data(candidate_inode_role).toUInt();
+    const qulonglong storedInode = item->data(candidate_inode_role).toULongLong();
+    if (pendingExtractionDeleted_
+        && storedInode > std::numeric_limits<std::uint32_t>::max()) {
+        setStatusMessage("The selected deleted-entry identifier is out of range.", "problem");
+        return;
+    }
+    const std::uint32_t inodeNumber = static_cast<std::uint32_t>(storedInode);
     const bool isDirectory = item->data(candidate_directory_role).toBool();
     pendingExtractionDirectory_ = isDirectory && !pendingExtractionDeleted_;
     const std::filesystem::path image = nativePath(selectedImagePath_);

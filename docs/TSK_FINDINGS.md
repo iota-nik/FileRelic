@@ -84,4 +84,17 @@ The key is to use a scratch image, not a real drive, and to keep the fixture nam
 
 TSK is a useful second-stage adapter target for FileRelic, especially for NTFS and for a more mature deleted-file workflow. The project should not treat TSK as a replacement for the current ext reader; it should treat TSK as a bounded adapter for inventory and cross-checking.
 
-The right next step is to freeze the adapter contract (`docs/ADAPTER_CONTRACT.md`), then implement a TSK-backed adapter that maps TSK output into FileRelic-native `FileSystemInfo`, `DirectoryListing`, and deleted-entry results, with honest limitations and a second-tool verification requirement before claiming recovery.
+## Implementation status
+
+The first NTFS slice is implemented in `src/ntfs_adapter.cpp`: it opens a
+bounded partition through TSK's external-image callbacks and recursively lists
+allocated names and metadata. TSK MFT addresses remain 64-bit and NTFS sequence
+numbers are preserved separately. The CMake integration is optional and uses
+pkg-config, with 4.11.1 as the minimum; the adapter was built and integration-
+tested with 4.11.1. The test creates a disposable NTFS image with `mkntfs` and
+checks the generated inventory.
+
+This is not deleted-file recovery, file-content extraction, or full NTFS support.
+Before shipping, pin and review the exact TSK build and its license notices for
+each platform. Cross-check additional NTFS fixtures with `fls`/`ntfsinfo`, then
+extend browsing or content operations only as separate validated capabilities.

@@ -23,6 +23,25 @@ add_library(filerelic_core STATIC
 )
 target_include_directories(filerelic_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# TSK is optional so ext-only builds remain usable on systems without the
+# development package. When present, NTFS inventory is enabled automatically.
+option(FILERELIC_ENABLE_TSK "Enable TSK-backed NTFS inventory when available" ON)
+set(TSK_FOUND FALSE)
+if(FILERELIC_ENABLE_TSK)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(TSK QUIET IMPORTED_TARGET tsk>=4.11.1)
+    endif()
+endif()
+if(TSK_FOUND)
+    target_link_libraries(filerelic_core PRIVATE PkgConfig::TSK)
+    target_compile_definitions(filerelic_core PRIVATE FILERELIC_WITH_TSK=1)
+    message(STATUS "The Sleuth Kit ${TSK_VERSION} found - NTFS inventory enabled")
+else()
+    target_compile_definitions(filerelic_core PRIVATE FILERELIC_WITH_TSK=0)
+    message(STATUS "The Sleuth Kit not found - NTFS inventory disabled")
+endif()
+
 # --- Command-line program.
 add_executable(filerelic src/cli_main.cpp)
 target_link_libraries(filerelic PRIVATE filerelic_core)
@@ -35,6 +54,17 @@ add_test(NAME cli-report-smoke
 add_executable(case-manifest-test tests/case_manifest_test.cpp)
 target_link_libraries(case-manifest-test PRIVATE filerelic_core)
 add_test(NAME case-manifest-actions COMMAND case-manifest-test)
+
+if(TSK_FOUND)
+    find_program(MKNTFS_EXECUTABLE mkntfs)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(MKNTFS_EXECUTABLE AND Python3_Interpreter_FOUND)
+        add_test(NAME ntfs-tsk-inventory
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ntfs_tsk_integration_test.py
+                $<TARGET_FILE:filerelic> ${MKNTFS_EXECUTABLE})
+    endif()
+endif()
 
 target_compile_definitions(filerelic_core PUBLIC FILERELIC_VERSION="${PROJECT_VERSION}")
 

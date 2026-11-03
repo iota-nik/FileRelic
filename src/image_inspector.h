@@ -56,14 +56,16 @@ struct InodeInfo {
 };
 
 struct DirectoryEntryInfo {
-    std::uint32_t inode_number = 0;
+    std::uint64_t inode_number = 0;
+    std::optional<std::uint32_t> sequence_number; // NTFS metadata sequence, when available
     std::string name;
-    InodeInfo inode;                            // read == false for "." and ".."
+    std::string path;                            // populated for recursive inventories
+    InodeInfo inode;                            // read == false when metadata was not available
 };
 
 struct DirectoryListing {
     bool attempted = false;
-    std::string limitation;                     // e.g. "extent trees are not supported yet"
+    std::string limitation;                     // why the inventory may be incomplete
     std::vector<DirectoryEntryInfo> entries;
 };
 
@@ -125,7 +127,7 @@ struct FileSystemInfo {
     std::string state;
     std::string features;
     std::vector<std::string> limitations;       // what the reader could not do
-    DirectoryListing root_directory;            // ext-family fixtures only, for now
+    DirectoryListing root_directory;            // allocated inventory, when supported
 };
 
 struct PartitionInfo {

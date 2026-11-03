@@ -273,7 +273,8 @@ void scan_gpt(ScanContext& context) {
             continue;
         }
 
-        partition.file_system = inspect_file_system(context, partition.start_byte);
+        partition.file_system = inspect_file_system(context, partition.start_byte,
+                                                    partition.length_bytes);
         report.partitions.push_back(std::move(partition));
         partition_ranges.push_back({start_lba, end_lba});
     }
@@ -383,7 +384,8 @@ void scan_extended_partition(ScanContext& context,
             report.partition_table_state = ValidationState::warning;
             return;
         }
-        partition.file_system = inspect_file_system(context, logical_start_byte);
+        partition.file_system = inspect_file_system(context, logical_start_byte,
+                                                    logical_length_bytes);
         report.partitions.push_back(std::move(partition));
 
         if (next_ebr_entry.type == 0 && next_ebr_entry.sector_count == 0) {
@@ -519,7 +521,8 @@ void scan_partitions(ScanContext& context) {
             context.trace("  Status: GPT protective partition");
             scan_gpt(context);
         } else {
-            partition.file_system = inspect_file_system(context, slot.start_byte);
+            partition.file_system = inspect_file_system(context, slot.start_byte,
+                                                        slot.length_bytes);
             report.partitions.push_back(std::move(partition));
         }
     }
