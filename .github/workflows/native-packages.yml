@@ -45,6 +45,17 @@ jobs:
         run: cmake --build build-native --config Release --parallel 2
       - name: Test
         run: ctest --test-dir build-native -C Release --output-on-failure
+      - name: Show Windows test diagnostics
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($log in @('build-native/gui-ext4-qt-test.log', 'build-native/Testing/Temporary/LastTest.log')) {
+            if (Test-Path -LiteralPath $log) {
+              Get-Content -LiteralPath $log
+            } else {
+              Write-Host "Log not created: $log"
+            }
+          }
       - name: Package
         run: cpack --config build-native/CPackConfig.cmake -C Release -B dist
       - name: Exercise installed programs from package

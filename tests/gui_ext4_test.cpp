@@ -53,7 +53,10 @@ private slots:
         // Verify PDF text does not have "Unrecorded" for populated fields
         QProcess pdftotext;
         pdftotext.start(QStringLiteral("pdftotext"), {guiPdfPath, QStringLiteral("-")});
-        QVERIFY(pdftotext.waitForFinished(5000));
+        QVERIFY2(pdftotext.waitForFinished(5000), qPrintable(pdftotext.errorString()));
+        const QByteArray pdfError = pdftotext.readAllStandardError();
+        QVERIFY2(pdftotext.exitStatus() == QProcess::NormalExit && pdftotext.exitCode() == 0,
+                 pdfError.constData());
         const QString pdfText = QString::fromUtf8(pdftotext.readAllStandardOutput());
         QVERIFY2(!pdfText.contains(QStringLiteral("17825792")) ? !pdfText.contains(QStringLiteral("Path Unrecorded")) : true,
                  "Image path must not be Unrecorded");
@@ -207,8 +210,11 @@ int main(int argc, char** argv) {
     QString outDir = argc >= 3 ? QString::fromLocal8Bit(argv[2]) : QDir::tempPath();
     GuiExt4Test tc(imagePath, outDir);
     char slot[] = "inspectBrowseResizeAndGrab";
-    char* arguments[] = {argv[0], slot, nullptr};
-    return QTest::qExec(&tc, 2, arguments);
+    char outputOption[] = "-o";
+    char consoleLog[] = "-,txt";
+    QByteArray fileLog = QFile::encodeName(QDir(outDir).filePath("gui-ext4-qt-test.log")) + ",txt";
+    char* arguments[] = {argv[0], outputOption, consoleLog, outputOption, fileLog.data(), slot, nullptr};
+    return QTest::qExec(&tc, 6, arguments);
 }
 
 #include "gui_ext4_test.moc"
