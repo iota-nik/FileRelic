@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QListWidget>
+#include <QPalette>
 #include <QPixmap>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -32,6 +33,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(partCombo->count() > 0, 10000);
         QVERIFY(ticks > 0);
 
+        // Exercise MainWindow::exportPdfToPath (GUI PDF export code path)
+        QString pdfErr;
+        const QString guiPdfPath = outDir_ + "/gui-button-export.pdf";
+        QVERIFY2(window.exportPdfToPath(guiPdfPath, pdfErr), qPrintable(pdfErr));
+        QFile pdfFile(guiPdfPath);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        QVERIFY(pdfFile.read(5) == "%PDF-");
+
         // Resize to 3 sizes and grab screenshots
         for (const QSize sz : {QSize(800, 600), QSize(1280, 800), QSize(1920, 1080)}) {
             window.resize(sz);
@@ -42,6 +51,13 @@ private slots:
             const QString pngPath = QString("%1/gui-%2x%3.png").arg(outDir_).arg(sz.width()).arg(sz.height());
             QVERIFY(pix.save(pngPath));
         }
+
+        // Light palette screenshot at 800x600
+        QPalette lightPal = QApplication::style()->standardPalette();
+        QApplication::setPalette(lightPal);
+        window.resize(800, 600);
+        QTest::qWait(50);
+        QVERIFY(window.grab().save(outDir_ + "/gui-light-800x600.png"));
     }
 
 private:
