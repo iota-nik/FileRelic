@@ -9,6 +9,8 @@ qt_add_executable(filerelic-gui
     main.cpp
     main_window.cpp
     main_window.h
+    pdf_report.cpp
+    pdf_report.h
 )
 
 target_link_libraries(filerelic-gui PRIVATE filerelic_core Qt6::Widgets Qt6::Concurrent)
@@ -54,6 +56,8 @@ if(Qt6Test_FOUND)
         ../tests/gui_ext4_test.cpp
         main_window.cpp
         main_window.h
+        pdf_report.cpp
+        pdf_report.h
     )
     target_include_directories(gui-ext4-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(gui-ext4-test PRIVATE
@@ -64,4 +68,7 @@ if(Qt6Test_FOUND)
     add_test(NAME gui-ext4-offscreen
         COMMAND gui-ext4-test "${PROJECT_SOURCE_DIR}/testdata/practice-fs-ext4.raw" "${CMAKE_BINARY_DIR}")
     set_tests_properties(gui-ext4-offscreen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_test(NAME gui-pdf-report
+        COMMAND filerelic-gui --export-pdf "${CMAKE_BINARY_DIR}/cli-report-smoke.json" "${CMAKE_BINARY_DIR}/cli-report-smoke.pdf")
+    set_tests_properties(gui-pdf-report PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" DEPENDS cli-report-smoke)
 endif()
