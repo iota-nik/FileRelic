@@ -82,7 +82,7 @@ def inspect(cli, image, offset, header, partition_size=LENGTH):
     return result
 
 
-def native_format(cli, root, command, options):
+def native_format(cli, root, command, label, options):
     # Copy the primary sector range from a volume produced by an independent formatter.
     # The surrounding sparse image keeps the original volume geometry intact.
     program = shutil.which(command)
@@ -92,7 +92,11 @@ def native_format(cli, root, command, options):
     size = 512 * 1024 * 1024
     with volume.open("wb") as disk:
         disk.truncate(size)
-    subprocess.run([program, *options, str(volume)], check=True, capture_output=True, timeout=90)
+    formatted = subprocess.run([program, "-L", label, *options, str(volume)],
+                               text=True, errors="replace", capture_output=True, timeout=90)
+    if formatted.returncode:
+        raise RuntimeError(f"{command} exited {formatted.returncode}:\n"
+                           f"{formatted.stdout}{formatted.stderr}")
     image = root / "native.raw"
     mbr = bytearray(512)
     struct.pack_into("<B3sB3sII", mbr, 446, 0, bytes(3), 0x83, bytes(3), 1, size // 512)
@@ -103,7 +107,7 @@ def native_format(cli, root, command, options):
         disk.truncate(size + 512)
     output = subprocess.run([cli, "inspect", "--verbose", image], check=True, text=True,
                             capture_output=True, timeout=15).stdout
-    assert str(ID) in output and "FileRelicTest" in output, output
+    assert str(ID) in output and label in output, output
 
 
 def main():
@@ -124,8 +128,9 @@ def main():
         # The backing image still has the bytes beyond this partition.
         output = inspect(cli, image, 65536, btrfs(), 65536 + 512)
         assert str(ID) not in output and "beyond the partition" in output, output
-        native_format(cli, root, "mkfs.xfs", ["-f", "-L", "FileRelicTest", "-m", f"uuid={ID}"])
-        native_format(cli, root, "mkfs.btrfs", ["-f", "-L", "FileRelicTest", "-U", str(ID)])
+        # XFS accepts at most 12 bytes in its volume label.
+        native_format(cli, root, "mkfs.xfs", "FileRelicXFS", ["-f", "-m", f"uuid={ID}"])
+        native_format(cli, root, "mkfs.btrfs", "FileRelicTest", ["-f", "-U", str(ID)])
 
 
 if __name__ == "__main__":

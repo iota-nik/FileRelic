@@ -24,7 +24,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev qt6-qpa-plugins libtsk-dev sleuthkit ntfs-3g dpkg-dev poppler-utils
+          sudo apt-get install -y qt6-base-dev qt6-qpa-plugins libtsk-dev sleuthkit ntfs-3g dpkg-dev poppler-utils xfsprogs btrfs-progs
       - name: Install macOS PDF test dependency
         if: runner.os == 'macOS'
         run: brew install poppler

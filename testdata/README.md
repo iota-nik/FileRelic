@@ -136,3 +136,7 @@ The special-stream CTest uses scratch copies to verify sparse holes against
 concurrent extraction leaves existing outputs and the image untouched.
 `tools/verify_all.sh` runs the fixture checks with TSK and prints an explicit
 skip when TSK is unavailable or disabled.
+
+The `volume-superblock-metadata` test also checks images built by `mkfs.xfs`
+and `mkfs.btrfs` when those tools are available. The XFS label is 12 bytes
+to fit the formatter limit. Formatter failures include their diagnostic output.
