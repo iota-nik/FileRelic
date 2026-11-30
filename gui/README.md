@@ -43,3 +43,6 @@ cmake --build build
 
 Ubuntu 22.04/24.04 needs: `sudo apt install qt6-base-dev`.
 Skip the GUI explicitly with `cmake -S . -B build -DFILERELIC_BUILD_GUI=OFF`.
+
+The NTFS offscreen test uses a disposable fixture and output folder. It checks
+the extracted bytes, the automatically saved manifest, and the PDF text.

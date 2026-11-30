@@ -94,7 +94,7 @@ QString createAutomaticManifestPath(const QString& directory, const QString& ima
 
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(QWidget* parent, const QString& outputDirectory)
     : QMainWindow(parent),
       selectedImage_(new QLabel("No image selected", this)),
       imageDetails_(new QLabel("Choose a .raw, .img, .dd, or .dmg image to begin.", this)),
@@ -410,7 +410,8 @@ MainWindow::MainWindow(QWidget* parent)
     connect(rawLogToggle_, &QToolButton::toggled, this, &MainWindow::toggleRawLog);
     connect(detailsToggle_, &QCheckBox::toggled, this, &MainWindow::toggleDetails);
 
-    exportDirectory_ = QDir::homePath() + "/FileRelicReports";
+    exportDirectory_ = outputDirectory.isEmpty() ? QDir::homePath() + "/FileRelicReports"
+                                                 : outputDirectory;
     updateWorkflowState();
     addResultCard("Ready to inspect", "Choose a disk image, then select Analyze image.\n"
                   "You will see the image, partition layout, filesystem findings, and any warnings here.");

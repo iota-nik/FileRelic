@@ -25,7 +25,7 @@ public:
 
 private slots:
     void inspectBrowseResizeAndGrab() {
-        MainWindow window;
+        MainWindow window(nullptr, outDir_);
         window.resize(1280, 800);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -106,7 +106,7 @@ private slots:
     }
 
     void browseExtractNtfsAndReport() {
-        MainWindow window;
+        MainWindow window(nullptr, outDir_);
         window.show();
         window.loadImage(imagePath_);
 
@@ -198,7 +198,6 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     if (argc == 3 && QByteArray(argv[1]) == "--ntfs") {
         const QDir fixture = QFileInfo(QString::fromLocal8Bit(argv[2])).dir();
-        qputenv("HOME", QFile::encodeName(fixture.absolutePath()));
         GuiExt4Test tc(fixture.filePath("ntfs-fixture.raw"), fixture.filePath("FileRelicReports"));
         char slot[] = "browseExtractNtfsAndReport";
         char* arguments[] = {argv[0], slot, nullptr};
