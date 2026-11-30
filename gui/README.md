@@ -18,7 +18,7 @@ a log only: no card reads it.
 - Lists every non-container partition in the selector, including unsupported ones; the user can choose them and sees why browsing is unavailable. Only valid ext2/3/4 partitions are browsable.
 - Uses the same readable foreground colors for field labels (including “Partition”) instead of allowing the desktop theme's default black text.
 - Records each extraction's status, output path, byte count, SHA-256, and notes in the same manifest.
-- Shows indeterminate progress while inspection or extraction is running; the core does not yet support cooperative cancellation, so there is no cancel control.
+- Shows determinate byte progress during file extraction when size is known, and supports cooperative cancellation via `StopFlag` and the Cancel button.
 - Still offers manual manifest export as a separate copy.
 - Loads folder/deleted-name results asynchronously so large images do not freeze the window while browsing.
 - Uses a resizable two-pane workspace, scrollable controls/results, clear success/warning/error colors, keyboard focus states, and Ctrl+O/F5 shortcuts.

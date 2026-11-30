@@ -1,0 +1,72 @@
+@startuml
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+hide empty members
+title FileRelic | Image inspection and file access
+class MainWindow {
+  -report_ : InspectionReport
+  -analyzeImage()
+  -renderResults(report)
+}
+class ScanContext <<struct>> {
+  +trace(line)
+}
+abstract class ReadOnlySource {
+  {abstract} +size()
+  {abstract} +read(offset, length) : ReadResult
+}
+class FileImageSource {
+  {static} +open(path, error, stop)
+  +read(offset, length) : ReadResult
+}
+class ExtVolume {
+  +resolve(path) : Resolved
+  +list(directory, listing)
+  +read_content(file, sink)
+  +recover_deleted_content(inode_number, sink, details)
+}
+class InspectionReport <<struct>> {
+  +image_path
+  +partition_table_state
+  +succeeded() : bool
+}
+class ReportSection <<struct>> {
+  +title
+  +rows
+}
+class PartitionInfo <<struct>> {
+  +number
+  +start_sector
+  +range_valid
+}
+class FileSystemInfo <<struct>> {
+  +kind
+  +uuid
+  +block_size_bytes
+}
+class DirectoryListing <<struct>> {
+  +attempted
+  +limitation
+}
+class DirectoryEntryInfo <<struct>> {
+  +name
+  +inode_number
+}
+class InodeInfo <<struct>> {
+  +kind
+  +size_bytes
+  +extents
+}
+MainWindow *-- InspectionReport
+ScanContext --> ReadOnlySource : reads
+ScanContext --> InspectionReport : fills
+ReadOnlySource <|-- FileImageSource
+ExtVolume --> ReadOnlySource : reads
+InspectionReport *-- "0..*" ReportSection
+InspectionReport *-- "0..*" PartitionInfo
+PartitionInfo *-- FileSystemInfo
+FileSystemInfo *-- DirectoryListing : root_directory
+DirectoryListing *-- "0..*" DirectoryEntryInfo
+DirectoryEntryInfo *-- InodeInfo
+ExtVolume ..> DirectoryListing : fills
+@enduml

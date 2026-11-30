@@ -48,8 +48,9 @@ Working:
   worker-thread inspection/extraction, `filerelic-gui <image>` to open an image directly,
   ext partition browsing, deleted-name candidate listing, selected file/directory/candidate
   extraction, and automatic JSON investigation-manifest saving. The manifest is updated with
-  each extraction's status, output path, byte count, SHA-256, and notes. Progress is honestly
-  indeterminate; no cancel button is shown because the core cannot cooperatively cancel yet.
+  each extraction's status, output path, byte count, SHA-256, and notes. File extraction
+  reports determinate byte progress when size is known, and cooperative cancellation is
+  supported via `StopFlag` and the Cancel button (`tests/cancellation_test.cpp`).
   The workspace is a resizable two-pane layout with scrollable controls/results, themed status
   states, keyboard shortcuts, and asynchronous candidate listing to keep the UI responsive.
   The partition selector includes all non-container partitions and explains unsupported

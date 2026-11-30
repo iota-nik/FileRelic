@@ -29,7 +29,8 @@ except `FileImageSource`.
 | `filesystem_probe.*` | Signature detection for NTFS, APFS, XFS, ext-family, Btrfs. A signature is evidence, not support. |
 | `ntfs_adapter.*` | Optional TSK backend that reads only through a bounded external-image callback and inventories allocated NTFS paths/metadata. Deleted recovery and content extraction are not supported. |
 | `sha256.*` | Streaming SHA-256 (verified against hashlib/sha256sum on boundary sizes and a 5 MiB file). |
-| `volume_access.*` | High-level `list_path`, `list_deleted_path`, `read_file`, `extract_file`, `extract_directory` and deleted-file recovery: pick the partition, open the ext volume, stream/hash/extract. The CLI and GUI use this boundary; `.partial`/never-overwrite rules are shared. |
+| `volume_access.*` | High-level `list_path`, `list_deleted_path`, `read_file`, `extract_file`, `extract_directory` and deleted-file recovery: pick the partition, open the ext volume, stream/hash/extract. Supports `StopFlag` cancellation and `ProgressCallback`. |
+| `volume_metadata.*` | Shared superblock/volume metadata helpers. |
 | `ext_reader.*` | `ExtVolume`: ext2/3/4 reader. Superblock, 32/64-bit group descriptors, inodes in any group, ext4 extent trees, ext2/3 block maps (direct + indirect), directory scan, path lookup, file-content streaming (holes and unwritten extents read as zeros; hole total capped at 1 GiB; overlapping extents rejected). Supports inline regular files and fast symlinks stored directly in the inode (not inline-directory traversal or full symlink traversal). Also lists deleted directory names, scans orphan inodes, and recovers deleted regular files from inode mappings or read-only journal copies. Reused data blocks are zero-filled and reported PARTIAL; journal contents are searched, never replayed. External journals, encryption, fast-commit areas, and broader deleted directory/symlink recovery remain unsupported. |
 | `report_format.*` | Plain-language wording helpers shared by every interface: human sizes ("1.0 MiB"), partition-type names, filesystem descriptions, file/folder wording. Change wording here, once. |
 | `report_sections.*` | `build_sections()`: turns the typed results into `ReportSection`s (title, `Severity`, one-sentence summary, label/value `ReportRow`s, notes). |
@@ -57,9 +58,9 @@ warnings, diagnostics and presentation sections. Unknown values stay explicit
 Advanced view. Results are never recovered from it.
 
 The GUI's inspection, candidate listing, extraction, and manifest writing run on
-worker threads. The workspace is a resizable two-pane layout. Progress is shown as
-indeterminate because the current core does not emit progress events; cancellation
-is intentionally unavailable until the core can stop work cooperatively.
+worker threads. The workspace is a resizable two-pane layout. File extraction
+reports determinate byte progress when size is known, and cooperative cancellation
+is supported via `StopFlag` (`tests/cancellation_test.cpp`).
 
 ## Build
 
