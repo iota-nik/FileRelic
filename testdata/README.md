@@ -130,3 +130,9 @@ them against the source files and SHA-256 values. `--inventory-only` checks the
 visible FileRelic inspection preview. Full verification checks FileRelic's
 `ls`, `cat`, and `extract` on allocated files, using `cmp` and `sha256sum` for
 the extracted output. The fixture's deleted file is a ground-truth check only.
+
+The special-stream CTest uses scratch copies to verify sparse holes against
+`icat`, exercise feature refusals with synthetic NTFS flags, and check that
+concurrent extraction leaves existing outputs and the image untouched.
+`tools/verify_all.sh` runs the fixture checks with TSK and prints an explicit
+skip when TSK is unavailable or disabled.
