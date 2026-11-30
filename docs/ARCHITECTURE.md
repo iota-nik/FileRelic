@@ -8,7 +8,7 @@ Desktop GUI ────────────┘                          │
                                       │  partition_scanner       │ MBR / EBR / GPT
                                       │  filesystem_probe        │ signatures + dispatch
                                       │  ext_reader              │ ext metadata/content
-                                      │  ntfs_adapter            │ TSK allocated inventory
+                                      │  ntfs_adapter            │ TSK allocated inventory and content
                                       └────────────┬─────────────┘
                                                    ▼
                                       ReadOnlySource (FileImageSource)
