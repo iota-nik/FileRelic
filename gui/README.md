@@ -12,7 +12,8 @@ a log only: no card reads it.
 - Inspects the image through the shared read-only core API.
 - Draws the core's plain-language `ReportSection`s as cards (green = good, amber = warning, red = problem) with label/value rows.
 - "Show technical details" re-renders the same report with sector numbers, IDs and features.
-- `filerelic-gui <image>` opens and inspects an image immediately.
+- `filerelic-gui <image>` opens and inspects an image immediately. Pass
+  `--output-folder <directory>` to choose the destination before inspection.
 - Automatically saves a versioned JSON investigation manifest after inspection, including failed inspections and their diagnostics.
 - Browses and extracts allocated files and folders on ext2/3/4 and TSK-enabled NTFS. Deleted-name listing and recovery are ext-only. NTFS compressed, encrypted, reparse-point, and alternate-stream reads are refused with an explanation.
 - Lists every non-container partition in the selector, including unsupported ones; the user can choose them and sees why browsing is unavailable. Only valid ext2/3/4 and TSK-readable NTFS partitions are browsable.

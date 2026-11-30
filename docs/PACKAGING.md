@@ -32,7 +32,7 @@ The ext GUI test writes `gui-ext4-qt-test.log` to the build directory as well
 as logging to stdout. A failed Windows CI job prints this file and CTest's
 `LastTest.log` when available.
 
-The native GitHub Actions workflow builds the CLI and GUI, runs CTest, creates a package, extracts it into a temporary directory, and exercises the installed demo and GUI inspection. A successful GUI check requires the application to open the shipped ext fixture and produce a readable investigation manifest. Download the packages from the workflow run's artifacts. The workflow runs on pushes, pull requests, and manual dispatch. Check the results for the commit you plan to distribute.
+The native GitHub Actions workflow builds the CLI and GUI, runs CTest, creates a package, extracts it into a temporary directory, and exercises the installed demo and GUI inspection. The smoke test passes `--output-folder` so the installed GUI stores its manifest in the test directory on every platform. A successful GUI check requires the application to open the shipped ext fixture and produce a readable investigation manifest. Download the packages from the workflow run's artifacts. The workflow runs on pushes, pull requests, and manual dispatch. Check the results for the commit you plan to distribute.
 
 Linux CI enables TSK-backed NTFS inventory and extraction explicitly. Windows and macOS CI exercise the build with TSK disabled, which supports ext recovery and NTFS signature detection. Those archives are unsigned development packages. Signing and notarization require the distributor's credentials.
 

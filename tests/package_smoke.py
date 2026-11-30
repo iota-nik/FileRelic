@@ -32,20 +32,23 @@ def exercise(archive, work):
         sdk = Path(qt_sdk).resolve()
         paths = [p for p in paths if Path(p).resolve() != sdk and sdk not in Path(p).resolve().parents]
     env["PATH"] = os.pathsep.join([str(cli.parent), *paths])
-    env.update(HOME=str(work), USERPROFILE=str(work))
     if sys.platform.startswith("linux"):
         env["QT_QPA_PLATFORM"] = "offscreen"
     command = "filerelic" if not windows else str(cli)
     subprocess.run([command, "demo"], check=True, cwd=work, env=env, stdout=subprocess.DEVNULL)
     image = work / "package-smoke.raw"
     shutil.copyfile(fixture, image)
-    process = subprocess.Popen([gui, image], cwd=work, env=env)
+    reports = work / "Case Reports"
+    gui_log = work / "installed-gui.log"
+    with gui_log.open("wb") as log:
+        process = subprocess.Popen([gui, "--output-folder", reports, image], cwd=work,
+                                   env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise RuntimeError(f"Installed GUI exited early with {process.returncode}")
-            for path in (work / "FileRelicReports").glob("package-smoke*.manifest.json"):
+            for path in reports.glob("package-smoke*.manifest.json"):
                 try:
                     manifest = json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
@@ -59,7 +62,12 @@ def exercise(archive, work):
                 print(f"Installed CLI demo and GUI inspection succeeded for {archive.name}")
                 return
             time.sleep(.2)
-        raise RuntimeError("Timed out waiting for the installed GUI's investigation manifest")
+        raise RuntimeError(f"Timed out waiting for the installed GUI's investigation manifest in {reports}")
+    except RuntimeError:
+        output = gui_log.read_text(encoding="utf-8", errors="replace").strip()
+        if output:
+            print(f"Installed GUI output:\n{output}", file=sys.stderr)
+        raise
     finally:
         process.terminate()
         try:

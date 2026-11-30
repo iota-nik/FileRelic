@@ -1,4 +1,6 @@
 #include <QApplication>
+#include <QCommandLineParser>
+#include <QDir>
 #include <QStringList>
 #include <iostream>
 
@@ -22,10 +24,24 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    MainWindow window;
-    window.show();
-    if (arguments.size() > 1) {
-        window.loadImage(arguments.at(1));   // optional: filerelic-gui <image>
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Inspect a disk image read-only."));
+    parser.addHelpOption();
+    parser.addPositionalArgument(QStringLiteral("image"), QStringLiteral("Disk image to open."),
+                                 QStringLiteral("[image]"));
+    const QCommandLineOption outputFolder(QStringLiteral("output-folder"),
+        QStringLiteral("Set the destination for reports and extracted files."), QStringLiteral("directory"));
+    parser.addOption(outputFolder);
+    parser.process(application);
+
+    const QStringList images = parser.positionalArguments();
+    const QString destination = parser.value(outputFolder);
+    if (images.size() > 1 || (parser.isSet(outputFolder) && destination.isEmpty())) {
+        std::cerr << "Usage: filerelic-gui [--output-folder <directory>] [image]\n";
+        return 2;
     }
+    MainWindow window(nullptr, destination.isEmpty() ? QString() : QDir(destination).absolutePath());
+    window.show();
+    if (!images.isEmpty()) window.loadImage(images.first());
     return application.exec();
 }
