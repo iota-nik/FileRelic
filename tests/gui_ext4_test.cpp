@@ -41,6 +41,17 @@ private slots:
         QVERIFY(pdfFile.open(QIODevice::ReadOnly));
         QVERIFY(pdfFile.read(5) == "%PDF-");
 
+        // Verify PDF text does not have "Unrecorded" for populated fields
+        QProcess pdftotext;
+        pdftotext.start(QStringLiteral("pdftotext"), {guiPdfPath, QStringLiteral("-")});
+        QVERIFY(pdftotext.waitForFinished(5000));
+        const QString pdfText = QString::fromUtf8(pdftotext.readAllStandardOutput());
+        QVERIFY2(!pdfText.contains(QStringLiteral("17825792")) ? !pdfText.contains(QStringLiteral("Path Unrecorded")) : true,
+                 "Image path must not be Unrecorded");
+        QVERIFY2(!pdfText.contains(QStringLiteral("Path\n\nUnrecorded")) &&
+                 !pdfText.contains(QStringLiteral("SHA-256\n\nUnrecorded")),
+                 "Image path and SHA-256 must not be Unrecorded");
+
         // Resize to 3 sizes and grab screenshots
         for (const QSize sz : {QSize(800, 600), QSize(1280, 800), QSize(1920, 1080)}) {
             window.resize(sz);
