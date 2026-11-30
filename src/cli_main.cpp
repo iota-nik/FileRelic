@@ -27,6 +27,10 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 #ifndef FILERELIC_VERSION
@@ -35,25 +39,44 @@
 
 namespace {
 
-std::atomic<std::atomic_bool*> g_cli_stop_target{nullptr};
+// Keep the flag alive even if a Windows console callback is already running
+// when the guard unregisters it.
+std::atomic_bool g_cli_stop_requested{false};
 
-void handle_sigint(int) {
-    if (auto* target = g_cli_stop_target.load(std::memory_order_relaxed)) {
-        target->store(true, std::memory_order_relaxed);
-    }
+#ifdef _WIN32
+BOOL WINAPI handle_console_interrupt(DWORD event) {
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;
+    g_cli_stop_requested.store(true, std::memory_order_relaxed);
+    return TRUE;
 }
+#else
+void handle_sigint(int) {
+    g_cli_stop_requested.store(true, std::memory_order_relaxed);
+}
+#endif
 
 struct CliSignalGuard {
-    std::shared_ptr<std::atomic_bool> stop = std::make_shared<std::atomic_bool>(false);
-    void (*prev_handler)(int) = nullptr;
+    filerelic::StopFlag stop{&g_cli_stop_requested, [](const std::atomic_bool*) {}};
+#ifdef _WIN32
+    bool registered = false;
+#else
+    void (*prev_handler)(int) = SIG_ERR;
+#endif
 
     CliSignalGuard() {
-        g_cli_stop_target.store(stop.get(), std::memory_order_relaxed);
+        g_cli_stop_requested.store(false, std::memory_order_relaxed);
+#ifdef _WIN32
+        registered = SetConsoleCtrlHandler(handle_console_interrupt, TRUE) != FALSE;
+#else
         prev_handler = std::signal(SIGINT, handle_sigint);
+#endif
     }
     ~CliSignalGuard() {
-        std::signal(SIGINT, prev_handler);
-        g_cli_stop_target.store(nullptr, std::memory_order_relaxed);
+#ifdef _WIN32
+        if (registered) SetConsoleCtrlHandler(handle_console_interrupt, FALSE);
+#else
+        if (prev_handler != SIG_ERR) std::signal(SIGINT, prev_handler);
+#endif
     }
 };
 

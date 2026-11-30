@@ -26,7 +26,8 @@ The GUI test suite uses Poppler's `pdftotext` to verify text in exported PDFs.
 Install `poppler-utils` on Ubuntu/Debian, `brew install poppler` on macOS, or
 `choco install poppler` on Windows. Run `pdftotext -v` to check that it is on
 your PATH before running CTest. Linux CI also installs `xfsprogs` and
-`btrfs-progs` to exercise native superblock fixtures.
+`btrfs-progs` to exercise native superblock fixtures. The CLI cancellation test sends
+SIGINT on Unix and a targeted Ctrl+Break console event on Windows.
 
 The native GitHub Actions workflow builds the CLI and GUI, runs CTest, creates a package, extracts it into a temporary directory, and exercises the installed demo and GUI inspection. A successful GUI check requires the application to open the shipped ext fixture and produce a readable investigation manifest. Download the packages from the workflow run's artifacts. The workflow runs on pushes, pull requests, and manual dispatch. Check the results for the commit you plan to distribute.
 
