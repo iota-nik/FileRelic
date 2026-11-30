@@ -5,11 +5,14 @@
 // Exit codes:  0 success   1 the operation failed (e.g. unreadable image)   2 bad usage
 
 #include <array>
+#include <atomic>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -32,6 +35,32 @@
 
 namespace {
 
+std::atomic<std::atomic_bool*> g_cli_stop_target{nullptr};
+
+void handle_sigint(int) {
+    if (auto* target = g_cli_stop_target.load(std::memory_order_relaxed)) {
+        target->store(true, std::memory_order_relaxed);
+    }
+}
+
+struct CliSignalGuard {
+    std::shared_ptr<std::atomic_bool> stop = std::make_shared<std::atomic_bool>(false);
+    void (*prev_handler)(int) = nullptr;
+
+    CliSignalGuard() {
+        g_cli_stop_target.store(stop.get(), std::memory_order_relaxed);
+        prev_handler = std::signal(SIGINT, handle_sigint);
+    }
+    ~CliSignalGuard() {
+        std::signal(SIGINT, prev_handler);
+        g_cli_stop_target.store(nullptr, std::memory_order_relaxed);
+    }
+};
+
+} // namespace
+
+namespace {
+
 constexpr int exit_ok = 0;
 constexpr int exit_failed = 1;
 constexpr int exit_usage = 2;
@@ -48,7 +77,7 @@ void print_help(std::ostream& out) {
         << "                    Copy a file out of the image, with a SHA-256 of the output\n"
         << "  report <image> [out.json]\n"
         << "                    Export a JSON case manifest plus a short case summary\n"
-        << "  demo              Inspect every bundled practice image (needs ./testdata)\n"
+        << "  demo              Inspect every bundled practice image\n"
         << "  version           Print the version (also: --version, -V)\n"
         << "  help [command]    Show help (also: --help, -h)\n\n"
         << "Run 'filerelic help <command>' for the options of one command.\n\n"
@@ -69,9 +98,8 @@ void print_inspect_help(std::ostream& out) {
 
 void print_demo_help(std::ostream& out) {
     out << "Usage: filerelic demo\n\n"
-        << "Runs 'inspect' on the synthetic images in ./testdata (or next to the\n"
-        << "build directory). If you generated the real ext4 images with\n"
-        << "tools/create_real_ext4_fixture.py, those are included too.\n";
+        << "Inspects the practice images from the project or the installation.\n"
+        << "Also includes generated ext4 examples when present.\n";
 }
 
 void print_report_help(std::ostream& out) {
@@ -135,16 +163,41 @@ void print_extract_help(std::ostream& out) {
 std::filesystem::path find_demo_data_directory(const char* executable_path) {
     std::error_code error;
     const std::filesystem::path current_candidate = std::filesystem::current_path(error) / "testdata";
-    if (!error && std::filesystem::is_directory(current_candidate, error)) {
+    if (!error && std::filesystem::is_regular_file(current_candidate / "practice-mbr.raw", error)) {
         return current_candidate;
     }
 
-    const std::filesystem::path executable = std::filesystem::absolute(executable_path, error);
+    std::filesystem::path command(executable_path);
+    // A terminal may pass just "filerelic" as argv[0] when launched from PATH.
+    if (!command.has_parent_path()) {
+#ifdef _WIN32
+        constexpr char separator = ';';
+        if (command.extension().empty()) command += ".exe";
+#else
+        constexpr char separator = ':';
+#endif
+        if (const char* search_path = std::getenv("PATH")) {
+            std::istringstream directories(search_path);
+            std::string directory;
+            while (std::getline(directories, directory, separator)) {
+                const auto candidate = std::filesystem::path(directory) / command;
+                if (std::filesystem::is_regular_file(candidate, error)) {
+                    command = candidate;
+                    break;
+                }
+            }
+        }
+    }
+    const auto executable = std::filesystem::canonical(command, error);
     if (!error) {
-        // build/filerelic -> project root is two levels up from the executable file.
-        const std::filesystem::path build_candidate = executable.parent_path().parent_path() / "testdata";
-        if (std::filesystem::is_directory(build_candidate, error)) {
-            return build_candidate;
+        const auto binary_dir = executable.parent_path();
+        const std::filesystem::path candidates[] = {
+            binary_dir / FILERELIC_DEMO_RELATIVE_PATH, binary_dir.parent_path() / "testdata"
+        };
+        for (const auto& candidate : candidates) {
+            if (std::filesystem::is_regular_file(candidate / "practice-mbr.raw", error)) {
+                return candidate;
+            }
         }
     }
     return {};
@@ -455,18 +508,30 @@ int run_extract(const std::vector<std::string_view>& args) {
         return usage_error("extract", "expected <image> <path> <outdir>", print_extract_help);
     }
 
+    CliSignalGuard sig_guard;
+    auto on_progress = [](std::uint64_t done, std::uint64_t total) {
+        if (total > 0) {
+            const std::uint64_t pct = (done * 100) / total;
+            std::cerr << "\rProgress: " << done << " / " << total << " bytes (" << pct << "%)" << std::flush;
+            if (done >= total) std::cerr << '\n';
+        }
+    };
+
     filerelic::ExtractionResult result;
     if (parsed.deleted) {
         result = filerelic::extract_deleted_file(parsed.positional[0], parsed.partition,
-                                               parsed.positional[1], parsed.inode, parsed.positional[2]);
+                                               parsed.positional[1], parsed.inode, parsed.positional[2],
+                                               sig_guard.stop, on_progress);
     } else {
-        const auto listing = filerelic::list_path(parsed.positional[0], parsed.partition, parsed.positional[1]);
+        const auto listing = filerelic::list_path(parsed.positional[0], parsed.partition, parsed.positional[1], sig_guard.stop);
         if (listing.ok && listing.kind == filerelic::InodeKind::directory) {
             result = filerelic::extract_directory(parsed.positional[0], parsed.partition,
-                                                 parsed.positional[1], parsed.positional[2]);
+                                                 parsed.positional[1], parsed.positional[2],
+                                                 sig_guard.stop, on_progress);
         } else {
             result = filerelic::extract_file(parsed.positional[0], parsed.partition,
-                                            parsed.positional[1], parsed.positional[2]);
+                                            parsed.positional[1], parsed.positional[2],
+                                            sig_guard.stop, on_progress);
         }
     }
 
@@ -538,7 +603,7 @@ int run_report(const std::vector<std::string_view>& args) {
     const std::filesystem::path default_output = std::filesystem::path(image_path).parent_path() /
         (std::filesystem::path(image_path).stem().string() + ".manifest.json");
     const std::filesystem::path destination = output_path.empty() ? default_output : output_path;
-    const filerelic::CaseManifestOptions manifest_options{case_name, examiner, destination.parent_path().string()};
+    const filerelic::CaseManifestOptions manifest_options{case_name, examiner, destination.parent_path().string(), {}};
     if (output_path.empty()) {
         std::cout << filerelic::render_case_manifest_json(report, manifest_options) << '\n';
     } else if (!filerelic::write_case_manifest_json(report, destination, manifest_options)) {
