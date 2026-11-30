@@ -129,5 +129,4 @@ and deleted cases. The checker uses `fls` for paths, MFT addresses, and sizes,
 them against the source files and SHA-256 values. `--inventory-only` checks the
 visible FileRelic inspection preview. Full verification checks FileRelic's
 `ls`, `cat`, and `extract` on allocated files, using `cmp` and `sha256sum` for
-the extracted output. It currently fails because FileRelic refuses NTFS
-content extraction. The fixture's deleted file is a ground-truth check only.
+the extracted output. The fixture's deleted file is a ground-truth check only.

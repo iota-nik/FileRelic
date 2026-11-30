@@ -94,7 +94,7 @@ pkg-config, with 4.11.1 as the minimum; the adapter was built and integration-
 tested with 4.11.1. The test creates a disposable NTFS image with `mkntfs` and
 checks the generated inventory.
 
-This is not deleted-file recovery, file-content extraction, or full NTFS support.
+Allocated unnamed file-data extraction is now available. Deleted NTFS recovery and special streams remain unsupported.
 Before shipping, pin and review the exact TSK build and its license notices for
 each platform. Cross-check additional NTFS fixtures with `fls`/`ntfsinfo`, then
 extend browsing or content operations only as separate validated capabilities.

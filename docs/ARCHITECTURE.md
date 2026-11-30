@@ -27,9 +27,9 @@ except `FileImageSource`.
 | `scan_context.h` | Internal: the source plus the report being filled, and `trace()`. |
 | `partition_scanner.*` | MBR, extended MBR (EBR chain, logical partitions numbered from 5), GPT with CRC checks. |
 | `filesystem_probe.*` | Signature detection for NTFS, APFS, XFS, ext-family, Btrfs. A signature is evidence, not support. |
-| `ntfs_adapter.*` | Optional TSK backend that reads only through a bounded external-image callback and inventories allocated NTFS paths/metadata. Deleted recovery and content extraction are not supported. |
+| `ntfs_adapter.*` | Optional TSK backend that reads only through a bounded external-image callback and inventories allocated NTFS paths and streams unnamed file data in bounded chunks. Deleted NTFS recovery is unsupported. |
 | `sha256.*` | Streaming SHA-256 (verified against hashlib/sha256sum on boundary sizes and a 5 MiB file). |
-| `volume_access.*` | High-level `list_path`, `list_deleted_path`, `read_file`, `extract_file`, `extract_directory` and deleted-file recovery: pick the partition, open the ext volume, stream/hash/extract. Supports `StopFlag` cancellation and `ProgressCallback`. |
+| `volume_access.*` | High-level `list_path`, `list_deleted_path`, `read_file`, `extract_file`, `extract_directory` and deleted-file recovery: pick the partition, open the ext or NTFS volume, stream/hash/extract. Supports `StopFlag` cancellation and `ProgressCallback`. |
 | `volume_metadata.*` | Shared superblock/volume metadata helpers. |
 | `ext_reader.*` | `ExtVolume`: ext2/3/4 reader. Superblock, 32/64-bit group descriptors, inodes in any group, ext4 extent trees, ext2/3 block maps (direct + indirect), directory scan, path lookup, file-content streaming (holes and unwritten extents read as zeros; hole total capped at 1 GiB; overlapping extents rejected). Supports inline regular files and fast symlinks stored directly in the inode (not inline-directory traversal or full symlink traversal). Also lists deleted directory names, scans orphan inodes, and recovers deleted regular files from inode mappings or read-only journal copies. Reused data blocks are zero-filled and reported PARTIAL; journal contents are searched, never replayed. External journals, encryption, fast-commit areas, and broader deleted directory/symlink recovery remain unsupported. |
 | `report_format.*` | Plain-language wording helpers shared by every interface: human sizes ("1.0 MiB"), partition-type names, filesystem descriptions, file/folder wording. Change wording here, once. |
@@ -67,7 +67,7 @@ is supported via `StopFlag` (`tests/cancellation_test.cpp`).
 One root `CMakeLists.txt` builds `filerelic_core`, the `filerelic` CLI, and, when
 Qt 6 is found, `gui/filerelic-gui`. TSK is optional and discovered through
 pkg-config (version 4.11.1+); builds without it retain ext support but cannot
-inventory NTFS. See [../gui/README.md](../gui/README.md).
+read NTFS files. See [../gui/README.md](../gui/README.md).
 
 ```bash
 cmake -S . -B build && cmake --build build
@@ -88,4 +88,4 @@ deprecated alias for `inspect`.
 Real-image validation: `tools/create_real_ext4_fixture.py` and `tools/verify_real_ext4.py` (compare with `debugfs`). Deleted-file cases: `tools/create_deleted_fixture.py` (journal-recovery and reused-block fixtures with known SHA-256 values).
 
 See [ADAPTER_CONTRACT.md](ADAPTER_CONTRACT.md) for the implemented TSK adapter
-boundary and its current NTFS inventory limits.
+boundary and its current NTFS read limits.

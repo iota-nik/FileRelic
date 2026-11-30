@@ -47,11 +47,10 @@ std::string describe_contents(const PartitionInfo& partition) {
         text += " file system";
         if (!fs.volume_label.empty() && fs.volume_label != "(none)") text += " named \"" + fs.volume_label + "\"";
         text += " - files can be listed and extracted";
-    } else if (fs.kind == FileSystemKind::ntfs && fs.root_directory.attempted
-               && fs.root_directory.limitation.empty()) {
-        text += " (allocated metadata inventory available; content extraction is not supported)";
+    } else if (fs.kind == FileSystemKind::ntfs && can_read_files(fs)) {
+        text += " (allocated files can be listed and extracted with TSK)";
     } else if (fs.kind == FileSystemKind::ntfs && fs.root_directory.attempted) {
-        text += " (TSK could not read the inventory)";
+        text += " (signature detection only; NTFS files are unavailable)";
     } else if (!fs.uuid.empty()) {
         text += " (volume metadata available)";
     } else {

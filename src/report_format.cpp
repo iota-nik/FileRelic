@@ -89,7 +89,8 @@ std::string describe_file_system(const FileSystemInfo& file_system) {
 }
 
 bool can_read_files(const FileSystemInfo& file_system) {
-    return file_system.kind == FileSystemKind::ext_family;
+    return file_system.kind == FileSystemKind::ext_family
+        || (file_system.kind == FileSystemKind::ntfs && file_system.variant == "NTFS");
 }
 
 std::string describe_inode_kind(InodeKind kind) {

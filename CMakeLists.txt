@@ -114,6 +114,18 @@ if(TSK_FOUND)
             add_test(NAME ntfs-tsk-read
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ntfs_fixture.py
                     $<TARGET_FILE:ntfs-read-test>)
+            find_program(FLS_EXECUTABLE fls)
+            find_program(ISTAT_EXECUTABLE istat)
+            find_program(ICAT_EXECUTABLE icat)
+            find_program(CMP_EXECUTABLE cmp)
+            find_program(SHA256SUM_EXECUTABLE sha256sum)
+            if(FLS_EXECUTABLE AND ISTAT_EXECUTABLE AND ICAT_EXECUTABLE
+                    AND CMP_EXECUTABLE AND SHA256SUM_EXECUTABLE)
+                add_test(NAME ntfs-tsk-content
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ntfs_fixture.py
+                        ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_ntfs.py
+                        $<TARGET_FILE:filerelic>)
+            endif()
         endif()
     endif()
 endif()

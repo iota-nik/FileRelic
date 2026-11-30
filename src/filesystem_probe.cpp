@@ -67,9 +67,9 @@ FileSystemInfo inspect_file_system(ScanContext& image_context,
         if (inventory_ntfs(context.source, partition_start, partition_length,
                            file_system.root_directory, error)) {
             file_system.variant = "NTFS";
-            file_system.label = "NTFS (TSK allocated inventory)";
+            file_system.label = "NTFS (TSK allocated files)";
             file_system.limitations.push_back(
-                "Only allocated names and metadata are listed; deleted-file recovery and content extraction are not supported.");
+                "Only allocated unnamed data is supported. Compressed, encrypted, reparse-point, alternate-stream, and deleted-file reads are unavailable.");
         } else {
             file_system.limitations.push_back(error);
             file_system.root_directory.attempted = true;
