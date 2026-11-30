@@ -11,4 +11,10 @@ Open `case.html` in a browser. Choose **Print**, then **Save as PDF** (on Window
 
 The report presents the source path and recorded hash, partition bounds, diagnostics, warnings, and each extraction’s result, byte count, hash, and notes. A blank field appears as **Unrecorded**. The exporter reads schema 1.0 manifests without opening the image or any paths named in the evidence.
 
-For direct PDF export, install ReportLab in the Python environment running the exporter (`python3 -m pip install reportlab`), then run `python3 tools/export_case_report.py case.json case.pdf`. Use `--font /path/to/font.ttf` to embed a TrueType font covering the characters in the recorded filenames. HTML uses the fonts available to the browser.
+For direct PDF export without Python/ReportLab, use the **Export PDF report** button (`Ctrl+P`) in `filerelic-gui` or run:
+
+```sh
+./build/gui/filerelic-gui --export-pdf case.json case.pdf
+```
+
+Alternatively, with ReportLab installed in Python (`python3 -m pip install reportlab`), run `python3 tools/export_case_report.py case.json case.pdf`.
