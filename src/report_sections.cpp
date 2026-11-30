@@ -52,6 +52,8 @@ std::string describe_contents(const PartitionInfo& partition) {
         text += " (allocated metadata inventory available; content extraction is not supported)";
     } else if (fs.kind == FileSystemKind::ntfs && fs.root_directory.attempted) {
         text += " (TSK could not read the inventory)";
+    } else if (!fs.uuid.empty()) {
+        text += " (volume metadata available)";
     } else {
         text += " (recognized by its signature only - FileRelic cannot read its files yet)";
     }
@@ -149,17 +151,17 @@ ReportSection partition_section(const PartitionInfo& partition) {
     }
     section.rows.push_back({"Contents", describe_contents(partition), false, ""});
 
+    if (!fs.volume_label.empty()) section.rows.push_back({"Volume name", fs.volume_label, false, ""});
+    if (!fs.uuid.empty()) section.rows.push_back({"Volume ID", fs.uuid, true, ""});
+    if (fs.block_size_bytes != 0) section.rows.push_back({"Block size", format_size_short(fs.block_size_bytes), true, ""});
+    if (!fs.features.empty()) section.rows.push_back({"Features", fs.features, true, ""});
+    if (fs.inode_size_bytes != 0) section.rows.push_back({"Inode size", format_size_short(fs.inode_size_bytes), true, ""});
     if (fs.kind == FileSystemKind::ext_family) {
-        if (!fs.volume_label.empty()) section.rows.push_back({"Volume name", fs.volume_label, false, ""});
         if (!fs.state.empty()) {
             const std::string shutdown = fs.state == "cleanly unmounted" ? "Clean (shut down properly)"
                 : fs.state == "errors recorded" ? "Errors were recorded" : "Unknown";
             section.rows.push_back({"Last shutdown", shutdown, false, ""});
         }
-        if (!fs.features.empty()) section.rows.push_back({"Features", fs.features, true, ""});
-        if (!fs.uuid.empty()) section.rows.push_back({"Volume ID", fs.uuid, true, ""});
-        if (fs.block_size_bytes != 0) section.rows.push_back({"Block size", format_size_short(fs.block_size_bytes), true, ""});
-        if (fs.inode_size_bytes != 0) section.rows.push_back({"Inode size", format_size_short(fs.inode_size_bytes), true, ""});
     }
     for (const std::string& limitation : fs.limitations) section.notes.push_back("Limitation: " + limitation);
     for (const std::string& warning : partition.warnings) section.notes.push_back(warning);

@@ -1,5 +1,6 @@
 #include "case_manifest.h"
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -55,6 +56,8 @@ std::string iso_utc_now() {
 }
 
 std::string sha256_file_hex(const std::filesystem::path& path) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error)) return {};
     std::ifstream input(path, std::ios::binary);
     if (!input) {
         return "";
@@ -68,6 +71,7 @@ std::string sha256_file_hex(const std::filesystem::path& path) {
             digest.update(reinterpret_cast<const std::uint8_t*>(buffer), static_cast<std::size_t>(bytes));
         }
     }
+    if (input.bad() || !input.eof()) return {};
     return digest.finish_hex();
 }
 
@@ -177,27 +181,55 @@ std::string render_case_manifest_json(const InspectionReport& report,
 bool write_case_manifest_json(const InspectionReport& report,
                              const std::filesystem::path& destination,
                              const CaseManifestOptions& options) {
-    std::filesystem::path output_path = destination;
-    if (output_path.empty()) {
-        return false;
+    namespace fs = std::filesystem;
+    if (destination.empty()) return false;
+    std::error_code ec;
+    const fs::path output_path = fs::absolute(destination, ec);
+    if (ec || output_path.filename().empty()) return false;
+
+    // Reject an image path even when the destination spells it differently.
+    const fs::path source = fs::weakly_canonical(report.image_path, ec);
+    if (ec) return false;
+    const fs::path target = fs::weakly_canonical(output_path, ec);
+    if (ec || source == target) return false;
+    if (fs::exists(output_path, ec)) {
+        if (!fs::is_regular_file(output_path, ec) || ec) return false;
+        if (fs::exists(source, ec) && (fs::equivalent(source, output_path, ec) || ec)) return false;
     }
-    std::error_code error;
-    if (!output_path.has_parent_path() || output_path.parent_path().empty()) {
-        output_path = std::filesystem::current_path(error) / output_path;
+    if (ec) return false;
+
+    fs::create_directories(output_path.parent_path(), ec);
+    if (ec) return false;
+    // Reserve a unique directory beside the manifest. Rename publishes a
+    // fully written file on the same filesystem, including on later updates.
+    static std::atomic<unsigned long long> sequence{0};
+    fs::path staging;
+    const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+    for (int attempt = 0; attempt < 32; ++attempt) {
+        staging = output_path.parent_path() /
+            (".filerelic-report-" + std::to_string(tick) + "-" + std::to_string(sequence++));
+        if (fs::create_directory(staging, ec)) break;
+        if (ec && ec != std::errc::file_exists) return false;
+        staging.clear();
     }
-    if (!output_path.parent_path().empty()) {
-        std::filesystem::create_directories(output_path.parent_path(), error);
-        if (error) {
-            return false;
+    if (staging.empty()) return false;
+    struct Cleanup {
+        fs::path directory;
+        ~Cleanup() {
+            std::error_code ignored;
+            fs::remove(directory / "manifest.json", ignored);
+            fs::remove(directory, ignored);
         }
-    }
-    std::ofstream output(output_path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        return false;
-    }
+    } cleanup{staging};
+
+    const auto temporary = staging / "manifest.json";
+    std::ofstream output(temporary, std::ios::binary);
+    if (!output) return false;
     output << render_case_manifest_json(report, options);
     output.close();
-    return output.good();
+    if (!output) return false;
+    fs::rename(temporary, output_path, ec);
+    return !ec;
 }
 
 std::string render_case_report_text(const InspectionReport& report,

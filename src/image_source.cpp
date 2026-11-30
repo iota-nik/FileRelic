@@ -6,7 +6,8 @@
 namespace filerelic {
 
 std::unique_ptr<FileImageSource> FileImageSource::open(const std::filesystem::path& path,
-                                                       std::string& error) {
+                                                       std::string& error, StopFlag stop) {
+    if (stop_requested(stop)) { error = "Operation cancelled"; return nullptr; }
     std::error_code ec;
     const bool is_regular = std::filesystem::is_regular_file(path, ec);
     if (ec || !is_regular) {
@@ -30,12 +31,15 @@ std::unique_ptr<FileImageSource> FileImageSource::open(const std::filesystem::pa
         error = "Could not open image file for reading";
         return nullptr;
     }
-    return std::unique_ptr<FileImageSource>(
+    auto source = std::unique_ptr<FileImageSource>(
         new FileImageSource(path, std::move(stream), static_cast<std::uint64_t>(file_size)));
+    source->stop_ = std::move(stop);
+    return source;
 }
 
 ReadResult FileImageSource::read(std::uint64_t offset, std::uint64_t length) {
     ReadResult result;
+    if (stop_requested(stop_)) { result.error = "Operation cancelled"; return result; }
     if (length > max_read_bytes) {
         result.error = "read of " + std::to_string(length) + " bytes exceeds the "
             + std::to_string(max_read_bytes) + "-byte safety limit";

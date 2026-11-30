@@ -6,7 +6,6 @@
 #include <limits>
 #include <new>
 #include <string>
-#include <string_view>
 
 #if FILERELIC_WITH_TSK
 #include <tsk/libtsk.h>
@@ -128,16 +127,10 @@ TSK_WALK_RET_ENUM inventory_callback(TSK_FS_FILE* file, const char* path, void* 
         entry.sequence_number = file->name->meta_seq;
         entry.name = name;
         entry.path = path == nullptr ? std::string() : path;
-        while (entry.path.size() > 1 && entry.path.back() == '/') entry.path.pop_back();
-        if (entry.path.empty()) entry.path = "/";
-        const std::size_t separator = entry.path.find_last_of('/');
-        const std::string_view last_component = separator == std::string::npos
-            ? std::string_view(entry.path)
-            : std::string_view(entry.path).substr(separator + 1);
-        if (last_component != name) {
-            entry.path = entry.path == "/" ? entry.path + name : entry.path + "/" + name;
-        }
-        if (entry.path.front() != '/') entry.path.insert(entry.path.begin(), '/');
+        // TSK supplies the containing directory path, including its trailing slash.
+        if (entry.path.empty() || entry.path.front() != '/') entry.path.insert(entry.path.begin(), '/');
+        if (entry.path.back() != '/') entry.path.push_back('/');
+        entry.path += name;
         entry.inode.read = true;
         entry.inode.kind = inode_kind(file->meta->type);
         if (file->meta->size >= 0) {

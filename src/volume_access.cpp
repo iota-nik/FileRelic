@@ -17,6 +17,7 @@ namespace {
 
 struct OpenedVolume {
     std::unique_ptr<FileImageSource> source;
+    std::unique_ptr<PartitionSource> partition;
     std::unique_ptr<ExtVolume> volume;
     FileSystemInfo info;
     std::uint64_t partition_number = 0;
@@ -24,9 +25,10 @@ struct OpenedVolume {
 };
 
 // Opens the image, picks the partition, and opens the ext volume inside it.
-OpenedVolume open_volume(const std::filesystem::path& image, std::uint64_t partition_number) {
+OpenedVolume open_volume(const std::filesystem::path& image, std::uint64_t partition_number, StopFlag stop = {}, const InspectionReport* inspected = nullptr) {
     OpenedVolume opened;
-    const InspectionReport report = inspect_image(image);
+    const InspectionReport own_report = inspected ? InspectionReport{} : inspect_image(image, stop);
+    const InspectionReport& report = inspected ? *inspected : own_report;
     if (!report.succeeded()) {
         opened.error = report.diagnostics.empty() ? "could not inspect the image"
                                                   : report.diagnostics.front();
@@ -59,12 +61,13 @@ OpenedVolume open_volume(const std::filesystem::path& image, std::uint64_t parti
     }
 
     std::string error;
-    opened.source = FileImageSource::open(image, error);
+    opened.source = FileImageSource::open(image, error, stop);
     if (!opened.source) {
         opened.error = error;
         return opened;
     }
-    opened.volume = ExtVolume::open(*opened.source, chosen->start_byte, opened.info, error);
+    opened.partition = std::make_unique<PartitionSource>(*opened.source, chosen->start_byte, chosen->length_bytes);
+    opened.volume = ExtVolume::open(*opened.partition, chosen->start_byte, opened.info, error);
     if (!opened.volume) {
         opened.error = error;
         return opened;
@@ -130,10 +133,41 @@ std::filesystem::path unique_path(const std::filesystem::path& directory, const 
 
 ListingResult list_path(const std::filesystem::path& image,
                         std::uint64_t partition_number,
-                        const std::string& path) {
+                        const std::string& path,
+                        StopFlag stop) {
     ListingResult result;
     result.path = normalize(path);
-    OpenedVolume opened = open_volume(image, partition_number);
+    if (stop_requested(stop)) {
+        result.error = "operation cancelled";
+        return result;
+    }
+    const InspectionReport report = inspect_image(image, stop);
+    for (const auto& partition : report.partitions) {
+        if (!partition.range_valid || (partition_number && partition.number != partition_number)) continue;
+        const auto& fs = partition.file_system;
+        if (fs.kind == FileSystemKind::ext_family) break;
+        if (fs.kind != FileSystemKind::ntfs || fs.variant != "NTFS") continue;
+        result.partition_number = partition.number;
+        while (result.path.size() > 1 && result.path.back() == '/') result.path.pop_back();
+        result.kind = result.path == "/" ? InodeKind::directory : InodeKind::unknown;
+        const auto& inventory = fs.root_directory;
+        for (const auto& entry : inventory.entries) {
+            if (entry.path == result.path) {
+                result.entry = entry;
+                result.kind = entry.inode.kind;
+            }
+            const auto slash = entry.path.rfind('/');
+            if (slash == std::string::npos) continue;
+            if ((slash == 0 && result.path == "/") || entry.path.substr(0, slash) == result.path)
+                result.listing.entries.push_back(entry);
+        }
+        result.ok = result.kind != InodeKind::unknown;
+        result.listing.attempted = true;
+        result.listing.limitation = inventory.limitation;
+        if (!result.ok) result.error = "Path absent from the allocated NTFS inventory";
+        return result;
+    }
+    OpenedVolume opened = open_volume(image, partition_number, {}, &report);
     if (!opened.volume) {
         result.error = opened.error;
         return result;
@@ -159,10 +193,11 @@ ListingResult list_path(const std::filesystem::path& image,
 
 DeletedListingResult list_deleted_path(const std::filesystem::path& image,
                                        std::uint64_t partition_number,
-                                       const std::string& path) {
+                                       const std::string& path,
+                                       StopFlag stop) {
     DeletedListingResult result;
     result.path = normalize(path);
-    OpenedVolume opened = open_volume(image, partition_number);
+    OpenedVolume opened = open_volume(image, partition_number, stop);
     if (!opened.volume) {
         result.error = opened.error;
         return result;
@@ -183,9 +218,10 @@ DeletedListingResult list_deleted_path(const std::filesystem::path& image,
 }
 
 OrphanListingResult list_orphaned_inodes(const std::filesystem::path& image,
-                                        std::uint64_t partition_number) {
+                                         std::uint64_t partition_number,
+                                         StopFlag stop) {
     OrphanListingResult result;
-    OpenedVolume opened = open_volume(image, partition_number);
+    OpenedVolume opened = open_volume(image, partition_number, stop);
     if (!opened.volume) {
         result.error = opened.error;
         return result;
@@ -199,9 +235,10 @@ OrphanListingResult list_orphaned_inodes(const std::filesystem::path& image,
 FileReadSummary read_file(const std::filesystem::path& image,
                           std::uint64_t partition_number,
                           const std::string& path,
-                          const ByteSink& sink) {
+                          const ByteSink& sink, StopFlag stop,
+                          ProgressCallback progress) {
     FileReadSummary summary;
-    OpenedVolume opened = open_volume(image, partition_number);
+    OpenedVolume opened = open_volume(image, partition_number, stop);
     if (!opened.volume) {
         summary.error = opened.error;
         return summary;
@@ -246,11 +283,20 @@ FileReadSummary read_file(const std::filesystem::path& image,
         return summary;
     }
 
+    std::uint64_t bytes_done = 0;
+    const std::uint64_t bytes_total = target.inode.size_bytes.value_or(0);
     const ContentReadResult content = opened.volume->read_content(
         target.inode, [&](const std::uint8_t* data, std::size_t length) {
+            if (stop_requested(stop)) return false;
             hasher.update(data, length);
-            return sink(data, length);
+            if (!sink(data, length)) return false;
+            bytes_done += length;
+            if (progress) progress(bytes_done, bytes_total);
+            return true;
         });
+    if (progress && bytes_total == 0 && content.status == ReadStatus::complete) {
+        progress(0, 0);
+    }
     summary.status = content.status;
     summary.error = content.error;
     summary.notes = content.notes;
@@ -264,7 +310,8 @@ FileReadSummary read_deleted_file(const std::filesystem::path& image,
                                   std::uint64_t partition_number,
                                   const std::string& path,
                                   std::uint32_t inode_number,
-                                  const ByteSink& sink) {
+                                  const ByteSink& sink, StopFlag stop,
+                                  ProgressCallback progress) {
     FileReadSummary summary;
     const std::string full = normalize(path);
     const std::size_t slash = full.find_last_of('/');
@@ -274,7 +321,7 @@ FileReadSummary read_deleted_file(const std::filesystem::path& image,
         summary.error = "give the folder and the deleted name, e.g. /docs/old.txt";
         return summary;
     }
-    OpenedVolume opened = open_volume(image, partition_number);
+    OpenedVolume opened = open_volume(image, partition_number, stop);
     if (!opened.volume) {
         summary.error = opened.error;
         return summary;
@@ -323,11 +370,20 @@ FileReadSummary read_deleted_file(const std::filesystem::path& image,
 
     Sha256 hasher;
     ExtVolume::RecoveryDetails details;
+    std::uint64_t bytes_done = 0;
+    const std::uint64_t bytes_total = chosen.size_bytes.value_or(0);
     const ContentReadResult content = opened.volume->recover_deleted_content(
         chosen.inode_number, [&](const std::uint8_t* data, std::size_t length) {
+            if (stop_requested(stop)) return false;
             hasher.update(data, length);
-            return sink(data, length);
+            if (!sink(data, length)) return false;
+            bytes_done += length;
+            if (progress) progress(bytes_done, bytes_total);
+            return true;
         }, details);
+    if (progress && bytes_total == 0 && content.status == ReadStatus::complete) {
+        progress(0, 0);
+    }
     summary.status = content.status;
     summary.error = content.error;
     summary.notes = content.notes;
@@ -354,7 +410,7 @@ namespace {
 ExtractionResult extract_common(const std::filesystem::path& image,
                                 const std::string& path,
                                 const std::filesystem::path& output_directory,
-                                const std::function<FileReadSummary(const ByteSink&)>& reader) {
+                                const std::function<FileReadSummary(const ByteSink&)>& reader, StopFlag stop) {
     ExtractionResult result;
 
     std::string leaf;
@@ -391,11 +447,19 @@ ExtractionResult extract_common(const std::filesystem::path& image,
         result.read.error = "could not create output file: " + partial_path.string();
         return result;
     }
-    result.read = reader([&output](const std::uint8_t* data, std::size_t length) {
+    result.read = reader([&output, &stop](const std::uint8_t* data, std::size_t length) {
+        if (stop_requested(stop)) return false;
         output.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(length));
         return static_cast<bool>(output);
     });
     output.close();
+    if (stop_requested(stop)) {
+        std::filesystem::remove(partial_path, error);
+        result.read = {};
+        result.read.error = error ? "Cancelled; could not remove incomplete output" : "Extraction cancelled";
+        if (error) result.output_path = partial_path;
+        return result;
+    }
     if (output.fail() && result.read.status == ReadStatus::complete) {
         result.read.status = ReadStatus::failed;
         result.read.error = "the output file could not be written completely";
@@ -423,21 +487,23 @@ ExtractionResult extract_common(const std::filesystem::path& image,
 ExtractionResult extract_file(const std::filesystem::path& image,
                               std::uint64_t partition_number,
                               const std::string& path,
-                              const std::filesystem::path& output_directory) {
+                              const std::filesystem::path& output_directory, StopFlag stop,
+                              ProgressCallback progress) {
     return extract_common(image, path, output_directory, [&](const ByteSink& sink) {
-        return read_file(image, partition_number, path, sink);
-    });
+        return read_file(image, partition_number, path, sink, stop, progress);
+    }, stop);
 }
 
 ExtractionResult extract_directory(const std::filesystem::path& image,
                                   std::uint64_t partition_number,
                                   const std::string& path,
-                                  const std::filesystem::path& output_directory) {
+                                  const std::filesystem::path& output_directory, StopFlag stop,
+                                  ProgressCallback progress) {
     ExtractionResult result;
     result.read.partition_number = partition_number;
     result.read.status = ReadStatus::complete;
 
-    OpenedVolume opened = open_volume(image, partition_number);
+    OpenedVolume opened = open_volume(image, partition_number, stop);
     if (!opened.volume) {
         result.read.error = opened.error;
         result.read.status = ReadStatus::failed;
@@ -467,10 +533,28 @@ ExtractionResult extract_directory(const std::filesystem::path& image,
 
     DirectoryListing listing;
     opened.volume->list(target.inode, listing);
+    std::uint64_t cumulative_done = 0;
     for (const auto& entry : listing.entries) {
+        if (stop_requested(stop)) {
+            result.output_path = output_directory;
+            result.read.status = ReadStatus::partial;
+            result.read.error = "Directory extraction cancelled";
+            return result;
+        }
         if (entry.name == "." || entry.name == "..") continue;
         const std::string child_path = normalized == "/" ? std::string("/") + entry.name : normalized + "/" + entry.name;
-        const std::filesystem::path child_out = output_directory / entry.name;
+        const std::filesystem::path child_out = output_directory / safe_output_name(entry.name);
+        std::uint64_t child_prev = 0;
+        ProgressCallback child_progress;
+        if (progress) {
+            child_progress = [&](std::uint64_t done, std::uint64_t) {
+                if (done > child_prev) {
+                    cumulative_done += (done - child_prev);
+                    child_prev = done;
+                }
+                progress(cumulative_done, 0);
+            };
+        }
         if (entry.inode.kind == InodeKind::directory) {
             std::filesystem::create_directories(child_out, ec);
             if (ec) {
@@ -478,7 +562,7 @@ ExtractionResult extract_directory(const std::filesystem::path& image,
                 result.read.status = ReadStatus::failed;
                 return result;
             }
-            const ExtractionResult child = extract_directory(image, partition_number, child_path, child_out);
+            const ExtractionResult child = extract_directory(image, partition_number, child_path, child_out, stop, child_progress);
             if (child.read.status == ReadStatus::failed) {
                 result.read.status = ReadStatus::failed;
                 result.read.error = child.read.error;
@@ -488,7 +572,7 @@ ExtractionResult extract_directory(const std::filesystem::path& image,
                 result.read.status = ReadStatus::partial;
             }
         } else if (entry.inode.kind == InodeKind::regular_file) {
-            const ExtractionResult child = extract_file(image, partition_number, child_path, output_directory);
+            const ExtractionResult child = extract_file(image, partition_number, child_path, output_directory, stop, child_progress);
             if (child.read.status == ReadStatus::failed) {
                 result.read.status = ReadStatus::failed;
                 result.read.error = child.read.error;
@@ -508,10 +592,11 @@ ExtractionResult extract_deleted_file(const std::filesystem::path& image,
                                       std::uint64_t partition_number,
                                       const std::string& path,
                                       std::uint32_t inode_number,
-                                      const std::filesystem::path& output_directory) {
+                                      const std::filesystem::path& output_directory, StopFlag stop,
+                                      ProgressCallback progress) {
     return extract_common(image, path, output_directory, [&](const ByteSink& sink) {
-        return read_deleted_file(image, partition_number, path, inode_number, sink);
-    });
+        return read_deleted_file(image, partition_number, path, inode_number, sink, stop, progress);
+    }, stop);
 }
 
 } // namespace filerelic

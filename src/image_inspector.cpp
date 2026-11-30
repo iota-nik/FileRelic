@@ -30,12 +30,12 @@ std::string join_lines(const std::vector<std::string>& lines) {
 }
 } // namespace
 
-InspectionReport inspect_image(const std::filesystem::path& image_path) {
+InspectionReport inspect_image(const std::filesystem::path& image_path, StopFlag stop) {
     InspectionReport report{};
     report.image_path = image_path;
 
     std::string error;
-    std::unique_ptr<FileImageSource> source = FileImageSource::open(image_path, error);
+    std::unique_ptr<FileImageSource> source = FileImageSource::open(image_path, error, stop);
     if (!source) {
         report.diagnostics.push_back(error);
         report.trace.push_back("Error: " + error + ": " + image_path.string());
@@ -65,6 +65,13 @@ InspectionReport inspect_image(const std::filesystem::path& image_path) {
     context.trace("First " + std::to_string(preview_length) + " bytes (hex):" + hex.str());
 
     scan_partitions(context);
+    if (stop_requested(stop)) {
+        InspectionReport cancelled;
+        cancelled.image_path = image_path;
+        cancelled.diagnostics.push_back("Inspection cancelled");
+        build_sections(cancelled);
+        return cancelled;
+    }
     report.exit_code = 0;
     build_sections(report);
     return report;

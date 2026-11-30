@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
+#include "image_source.h"
 #include <optional>
 #include <string>
 #include <vector>
@@ -191,7 +192,7 @@ struct InspectionReport {
 };
 
 // Opens an image read-only and returns its inspection result without choosing a UI.
-InspectionReport inspect_image(const std::filesystem::path& image_path);
+InspectionReport inspect_image(const std::filesystem::path& image_path, StopFlag stop = {});
 
 // Prints the human-readable report (the `sections`) as text. With `verbose`,
 // technical rows (sector numbers, inode numbers, ...) and the scanner's step log

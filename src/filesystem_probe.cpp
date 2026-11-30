@@ -4,6 +4,7 @@
 
 #include "ext_reader.h"
 #include "ntfs_adapter.h"
+#include "volume_metadata.h"
 
 namespace filerelic {
 namespace {
@@ -47,9 +48,11 @@ FileSystemInfo detect_file_system(ReadOnlySource& source, std::uint64_t partitio
     return info;
 }
 
-FileSystemInfo inspect_file_system(ScanContext& context,
+FileSystemInfo inspect_file_system(ScanContext& image_context,
                                    std::uint64_t partition_start,
                                    std::uint64_t partition_length) {
+    PartitionSource partition(image_context.source, partition_start, partition_length);
+    ScanContext context{partition, image_context.report};
     FileSystemInfo file_system = detect_file_system(context.source, partition_start);
     if (file_system.signature_found) {
         context.trace("  File system: " + file_system.label);
@@ -73,6 +76,7 @@ FileSystemInfo inspect_file_system(ScanContext& context,
             file_system.root_directory.limitation = error;
         }
     }
+    read_volume_metadata(context.source, partition_start, partition_length, file_system);
     return file_system;
 }
 
