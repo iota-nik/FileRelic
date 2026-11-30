@@ -18,3 +18,8 @@ For direct PDF export without Python/ReportLab, use the **Export PDF report** bu
 ```
 
 Alternatively, with ReportLab installed in Python (`python3 -m pip install reportlab`), run `python3 tools/export_case_report.py case.json case.pdf`.
+
+For NTFS, new manifests identify whether the partition has TSK-backed allocated
+file listing and extraction or signature detection only. PDF and HTML exports
+surface that recorded support level. Extraction actions include the status,
+output path, SHA-256 for file outputs, and any refusal reason.

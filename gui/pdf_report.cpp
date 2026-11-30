@@ -33,8 +33,8 @@ QString describeFsSupport(const QString& kind) {
     if (kind == QLatin1String("ext2") || kind == QLatin1String("ext3") || kind == QLatin1String("ext4")) {
         return kind + QStringLiteral(" (listing, extraction, deleted recovery)");
     }
-    if (kind == QLatin1String("NTFS") || kind == QLatin1String("ntfs")) {
-        return QStringLiteral("NTFS (signature / optional TSK inventory)");
+    if (kind.startsWith(QLatin1String("NTFS"), Qt::CaseInsensitive)) {
+        return QStringLiteral("NTFS (support level unrecorded)");
     }
     if (!kind.isEmpty()) {
         return kind + QStringLiteral(" (signature detection only)");

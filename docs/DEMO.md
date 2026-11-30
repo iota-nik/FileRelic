@@ -16,10 +16,20 @@ in the same repository for the hash check.
 | 7 | In the second terminal, run `read -r demo_out` and paste the path from step 2. Run `sha256sum "$demo_out/intact.bin" "$demo_out/overwritten.bin.partial"`. | Both hashes match the corresponding result cards. The intact hash matches the fixture generator, and the partial hash differs from its source hash. | “These hashes identify the files written in this run.” |
 | 8 | Click **Export PDF report**, save as `demo-case.pdf` in the chosen output folder, then acknowledge the confirmation. Open the saved PDF and find the two recovery actions. | The PDF records the image, both recovery statuses, and output hashes. | “The report records what was read and gives the reviewer hashes to check.” |
 
+## Optional NTFS step
+
+With TSK 4.11.1+ and ntfs-3g installed, run
+`python3 tools/create_ntfs_fixture.py` from the repository root, then
+`./build/gui/filerelic-gui testdata/ntfs-generated/ntfs-fixture.raw`.
+Open the NTFS partition, browse to `/nested`, choose a fresh output folder, and
+extract `café notes.txt`. The result is COMPLETE with a SHA-256. Say “This reads
+the unnamed data of an allocated NTFS file through the same read-only image
+interface.” The generator requires that `testdata/ntfs-generated` is absent.
+
 ## Not supported yet
 
-- NTFS support is allocated names and metadata only with optional TSK.
-  Without TSK, FileRelic detects the signature.
+- NTFS deleted entries, compressed files, EFS, reparse points, and alternate data
+  streams are unsupported. Without TSK, FileRelic detects the NTFS signature.
 - APFS, XFS, and Btrfs are signature detection only.
 - The GUI is dark-theme only. Extraction shows byte progress when the size is
   known and supports cooperative cancellation.

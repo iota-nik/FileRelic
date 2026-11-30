@@ -5,7 +5,7 @@ contributor. Read it before changing code. It records the project owner's
 context and learning needs, what the project is meant to become, what has
 actually been implemented, and the safest next steps.
 
-**Last updated:** 2026-11-03 (optional TSK-backed NTFS allocated inventory added)
+**Last updated:** Slice 4 (allocated NTFS content extraction)
 **Repository:** `/home/nikunj/FileRelic`  
 **Project owner:** Nikunj, a student working on FileRelic with three other
 group members. Nikunj is learning software engineering and low-level storage
@@ -16,7 +16,7 @@ concepts while the project is being built.
 FileRelic is a read-only disk-image inspection and limited recovery tool with a
 CLI and Qt GUI over one shared core library. Ext2/3/4 supports directory/file
 access and controlled deleted-file recovery; optional TSK supports allocated
-NTFS directory inventory only.
+NTFS directory inventory and allocated-file extraction.
 
 Working:
 
@@ -26,9 +26,10 @@ Working:
   signature is evidence, not "support").
 - Optional TSK 4.11.1+ adapter for recursively inventorying allocated NTFS
   paths and metadata through a bounded `ReadOnlySource` callback. NTFS MFT
-  addresses and sequence numbers are preserved. Deleted recovery, content
-  extraction, and interactive NTFS browsing are not supported. CMake discovers
-  TSK through pkg-config; without it, NTFS remains signature-only.
+  addresses and sequence numbers are preserved. CLI and GUI read allocated
+  unnamed NTFS streams. Deleted entries, compression, EFS, reparse points, and
+  alternate streams are unsupported. CMake discovers TSK through pkg-config.
+  Without it, NTFS remains signature-only.
 - An ext2/3/4 metadata reader: superblock; group descriptors (32- and 64-bit);
   inodes in any block group; ext4 extent trees including index levels; multi-block
   root directory. Validated against `debugfs` on two real `mke2fs` images
@@ -54,13 +55,12 @@ Working:
   The dark-theme-only workspace is a resizable two-pane layout with scrollable controls/results, themed status
   states, keyboard shortcuts, and asynchronous candidate listing to keep the UI responsive.
   The partition selector includes all non-container partitions and explains unsupported
-  filesystems instead of silently omitting them; only valid ext2/3/4 partitions can be browsed.
+  filesystems instead of silently omitting them; valid ext2/3/4 and TSK-readable NTFS partitions can be browsed.
   The output and export actions are stacked for narrow windows, and the GUI can export a native PDF.
 - Case manifest/report layer: a shared `src/case_manifest.*` helper writes a versioned JSON manifest
   from the `InspectionReport` and GUI action records; the CLI exposes `filerelic report <image> [output.json]`.
-- NTFS inventory is included in `inspect` reports when TSK is enabled; a
-  disposable `mkntfs`-generated volume is covered by the optional CTest
-  integration test `ntfs-tsk-inventory`.
+- The optional TSK tests cover inventory, content, refusals, cooperative
+  cancellation, and offscreen GUI extraction with a manifest and PDF.
 - Synthetic fixtures in `testdata/` (generator `tools/create_practice_image.py`)
   and generated real ext4 images (`tools/create_real_ext4_fixture.py`, git-ignored,
   Linux + e2fsprogs) checked by `tools/verify_real_ext4.py`.

@@ -64,7 +64,10 @@ def report_sections(manifest):
             ('start_sector','Start sector'), ('sector_count','Sector count'), ('start_byte','First byte'),
             ('length_bytes','Length in bytes'), ('range_valid','Within bounds'), ('logical','Logical partition'),
             ('extended','Extended container')])
-        rows += fields(p.get('filesystem', {}), [('kind','Filesystem identification')])
+        filesystem = p.get('filesystem', {})
+        rows += fields(filesystem, [('kind','Filesystem identification')])
+        if filesystem.get('summary'):
+            rows += fields(filesystem, [('summary','Filesystem support')])
         yield f'Partition {value(p.get("number"))}', rows
     for key in ('warnings', 'diagnostics'):
         yield key.capitalize(), [('', value(x)) for x in items(manifest, key)] or [('', 'None recorded.')]

@@ -68,6 +68,12 @@ if(Qt6Test_FOUND)
     add_test(NAME gui-ext4-offscreen
         COMMAND gui-ext4-test "${PROJECT_SOURCE_DIR}/testdata/practice-fs-ext4.raw" "${CMAKE_BINARY_DIR}")
     set_tests_properties(gui-ext4-offscreen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(UNIX AND TARGET ntfs-read-test)
+        add_test(NAME gui-ntfs-offscreen
+            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/run_ntfs_fixture.py
+                $<TARGET_FILE:gui-ext4-test> --ntfs)
+        set_tests_properties(gui-ntfs-offscreen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
     add_test(NAME gui-pdf-report
         COMMAND filerelic-gui --export-pdf "${CMAKE_BINARY_DIR}/cli-report-smoke.json" "${CMAKE_BINARY_DIR}/cli-report-smoke.pdf")
     set_tests_properties(gui-pdf-report PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" DEPENDS cli-report-smoke)

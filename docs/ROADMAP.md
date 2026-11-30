@@ -45,9 +45,9 @@ This is a prototype of a forensic recovery tool, not yet a complete recovery sui
 | 2 — GPT foundation | **Done:** protective MBR, primary/backup headers, CRC checks, partition array and fixture | checksums, redundant metadata, GUIDs | Build together; no specialist needed |
 | 3 — Shared inspection core | **Current baseline:** CMake core library; CLI and GUI call it; `InspectionReport` has typed table/partition/filesystem fields | library/API boundaries, value models, UI rendering | Keep one integrator while contracts are small |
 | 4 — Finish structured inspection | **Done 2026-11-02:** typed ext directory/inode/extent records, trace retired from default output, one root build for CLI + optional GUI | returning data rather than printing, model-driven rendering | Nikunj + primary coding agent; group members can review the report model and fixtures |
-| 5 — Real filesystem inventory | **First slice done:** optional TSK adapter inventories allocated NTFS paths/metadata through bounded read-only reads; deleted recovery and content extraction are not supported | third-party parser boundary, allocated/deleted metadata versus recovery | Validate more controlled NTFS fixtures and cross-platform TSK packaging |
+| 5 — Real filesystem inventory | **First slice done:** optional TSK adapter inventories and extracts allocated NTFS files through bounded read-only reads; deleted NTFS remains unsupported | third-party parser boundary, allocated/deleted metadata versus recovery | Validate more controlled NTFS fixtures and cross-platform TSK packaging |
 | 6 — Safe recovery and case data | **Current slice:** destination-only extraction, collision handling, SHA-256, statuses, versioned JSON manifest export via `filerelic report` and the GUI export flow | streaming I/O, integrity limits, provenance | A small shared report-manifest layer is now in place; the next step is broader job orchestration |
-| 7 — Recovery GUI and CLI workflows | **Current slice:** GUI browses ext partitions, selects live/deleted-name candidates, extracts them, and automatically updates an investigation manifest with outcomes and hashes; responsive two-pane layout, determinate extraction progress, and cooperative `StopFlag` cancellation are in place | asynchronous jobs, events, UI state | Offscreen tests check both case workflow labels at 800×600 |
+| 7 — Recovery GUI and CLI workflows | **Current slice:** GUI browses ext and TSK-readable NTFS partitions, extracts allocated files or ext deleted-name candidates, and automatically updates an investigation manifest with outcomes and hashes; responsive two-pane layout, determinate extraction progress, and cooperative `StopFlag` cancellation are in place | asynchronous jobs, events, UI state | Offscreen tests check both case workflow labels at 800×600 |
 | 8 — Additional filesystem coverage | APFS with encryption/snapshot limits; XFS/Btrfs capability-gated and experimental | filesystem-specific evidence and support claims | Independent adapter/fixture work can run in separate directories |
 | 9 — Cross-platform packaging | Build/install on Linux, Windows, and macOS; fixture matrix and release artifacts | CMake packaging, dependencies, platform testing | Packaging owner plus platform reviewers |
 
@@ -72,10 +72,9 @@ Never run several agents against the same shared files. Shared models are change
 ## Immediate next steps (updated 2026-11-03)
 
 The ext4 reader and recovery evidence, the first TSK-backed NTFS allocated
-inventory, manifest export, and GUI browse/extract workflow are in place. The GUI
+inventory and extraction, manifest export, and GUI browse/extract workflow are in place. The GUI
 automatically saves an investigation manifest and appends extraction outcomes/hashes.
 Next priorities: validate NTFS names and metadata on varied controlled images,
-add interactive NTFS browsing/content access only after fixture coverage, and
-validate Windows/macOS TSK packaging. Cooperative cancellation and native PDF
+expand the NTFS fixture matrix and validate Windows/macOS TSK packaging. Cooperative cancellation and native PDF
 export are implemented.
 See [SESSION_HANDOFF.md](SESSION_HANDOFF.md).

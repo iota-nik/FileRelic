@@ -2,6 +2,12 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPalette>
 #include <QPixmap>
@@ -99,6 +105,90 @@ private slots:
         QVERIFY(window.grab().save(outDir_ + "/gui-light-800x600.png"));
     }
 
+    void browseExtractNtfsAndReport() {
+        MainWindow window;
+        window.show();
+        window.loadImage(imagePath_);
+
+        auto* candidates = window.findChild<QListWidget*>();
+        auto* path = window.findChild<QLineEdit*>();
+        QVERIFY(candidates);
+        QVERIFY(path);
+        auto button = [&](const QString& label) -> QPushButton* {
+            for (auto* candidate : window.findChildren<QPushButton*>()) {
+                if (candidate->text() == label) return candidate;
+            }
+            return nullptr;
+        };
+        auto findItem = [&](const QString& prefix) -> QListWidgetItem* {
+            for (int i = 0; i < candidates->count(); ++i) {
+                if (candidates->item(i)->text().startsWith(prefix)) return candidates->item(i);
+            }
+            return nullptr;
+        };
+        auto* go = button("Go");
+        auto* extract = button("Extract selected");
+        QVERIFY(go);
+        QVERIFY(extract);
+        QTRY_VERIFY(findItem("[Folder] nested"));
+        for (auto* checkbox : window.findChildren<QCheckBox*>()) {
+            if (checkbox->text() == "Include deleted names") QVERIFY(!checkbox->isEnabled());
+        }
+        QTRY_VERIFY(go->isEnabled());
+        path->setText("/nested");
+        go->click();
+        const QString filename = QString::fromUtf8("café notes.txt");
+        const QString item = "[File] " + filename;
+        QTRY_VERIFY(findItem(item));
+        candidates->setCurrentItem(findItem(item));
+        QTRY_VERIFY(extract->isEnabled());
+        extract->click();
+
+        const QDir output(outDir_);
+        const QDir fixture = QFileInfo(imagePath_).dir();
+        QFile original(fixture.filePath("ntfs-fixture-originals/nested/" + filename));
+        QFile recovered(output.filePath(filename));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        const auto expected = original.readAll();
+        QTRY_COMPARE(QFileInfo(recovered).size(), expected.size());
+        QVERIFY(recovered.open(QIODevice::ReadOnly));
+        QCOMPARE(recovered.readAll(), expected);
+
+        const auto actionInManifest = [&]() {
+            for (const auto& name : output.entryList({"*.manifest.json"}, QDir::Files)) {
+                QFile file(output.filePath(name));
+                if (!file.open(QIODevice::ReadOnly)) continue;
+                const auto manifest = QJsonDocument::fromJson(file.readAll()).object();
+                const auto actions = manifest.value("actions").toArray();
+                if (!actions.isEmpty()) return manifest;
+            }
+            return QJsonObject{};
+        };
+        QTRY_VERIFY(!actionInManifest().isEmpty());
+        const auto manifest = actionInManifest();
+        const auto action = manifest.value("actions").toArray().first().toObject();
+        QCOMPARE(action.value("status").toString(), "complete");
+        QCOMPARE(action.value("source_path").toString(), "/nested/" + filename);
+        const auto hash = QCryptographicHash::hash(expected, QCryptographicHash::Sha256).toHex();
+        QCOMPARE(action.value("sha256").toString().toLatin1(), hash);
+        const auto filesystem = manifest.value("partitions").toArray().first().toObject()
+            .value("filesystem").toObject();
+        QVERIFY(filesystem.value("summary").toString().contains("allocated file listing and extraction"));
+
+        QString error;
+        const auto pdf = output.filePath("ntfs-report.pdf");
+        QVERIFY2(window.exportPdfToPath(pdf, error), qPrintable(error));
+        QProcess text;
+        text.start("pdftotext", {pdf, "-"});
+        QVERIFY(text.waitForFinished(5000));
+        QCOMPARE(text.exitCode(), 0);
+        const auto report = QString::fromUtf8(text.readAllStandardOutput());
+        QVERIFY(report.normalized(QString::NormalizationForm_KC).simplified()
+                    .contains("allocated file listing and extraction"));
+        QVERIFY(report.contains("COMPLETE"));
+        QVERIFY(report.contains(QString::fromLatin1(hash.left(16))));
+    }
+
 private:
     QString imagePath_;
     QString outDir_;
@@ -106,10 +196,20 @@ private:
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    if (argc == 3 && QByteArray(argv[1]) == "--ntfs") {
+        const QDir fixture = QFileInfo(QString::fromLocal8Bit(argv[2])).dir();
+        qputenv("HOME", QFile::encodeName(fixture.absolutePath()));
+        GuiExt4Test tc(fixture.filePath("ntfs-fixture.raw"), fixture.filePath("FileRelicReports"));
+        char slot[] = "browseExtractNtfsAndReport";
+        char* arguments[] = {argv[0], slot, nullptr};
+        return QTest::qExec(&tc, 2, arguments);
+    }
     QString imagePath = argc >= 2 ? QString::fromLocal8Bit(argv[1]) : QString();
     QString outDir = argc >= 3 ? QString::fromLocal8Bit(argv[2]) : QDir::tempPath();
     GuiExt4Test tc(imagePath, outDir);
-    return QTest::qExec(&tc, 1, argv);
+    char slot[] = "inspectBrowseResizeAndGrab";
+    char* arguments[] = {argv[0], slot, nullptr};
+    return QTest::qExec(&tc, 2, arguments);
 }
 
 #include "gui_ext4_test.moc"

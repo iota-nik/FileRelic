@@ -49,7 +49,7 @@ constexpr int candidate_path_role = Qt::UserRole;
 constexpr int candidate_inode_role = Qt::UserRole + 1;
 constexpr int candidate_deleted_role = Qt::UserRole + 2;
 constexpr int candidate_directory_role = Qt::UserRole + 3;
-constexpr int partition_extractable_role = Qt::UserRole + 8;
+constexpr int partition_deleted_role = Qt::UserRole + 8;
 constexpr int partition_supported_role = Qt::UserRole + 4;
 constexpr int partition_explanation_role = Qt::UserRole + 5;
 
@@ -236,7 +236,7 @@ MainWindow::MainWindow(QWidget* parent)
     candidateList_->setEnabled(false);
     browserLayout->addWidget(candidateList_);
     auto* browserNote = new QLabel(
-        "File browsing and extraction are available for ext2/3/4 partitions only. "
+        "Browse and extract from ext2/3/4 or TSK-enabled NTFS. Deleted names are ext-only. "
         "Deleted-name matches are candidates, not proof of recoverability.",
         browserCard);
     browserNote->setObjectName("muted");
@@ -459,14 +459,18 @@ void MainWindow::updateWorkflowState() {
     candidatePath_->setEnabled(canBrowse);
     refreshCandidatesButton_->setEnabled(canBrowse);
     upDirectoryButton_->setEnabled(canBrowse && currentDirectory_ != "/");
-    const bool canExtract = canBrowse && partitionSelector_->currentData(partition_extractable_role).toBool();
-    showDeleted_->setEnabled(canExtract);
+    const bool canListDeleted = partitionSelector_->currentData(partition_deleted_role).toBool();
+    if (!canListDeleted && showDeleted_->isChecked()) {
+        const QSignalBlocker blocker(showDeleted_);
+        showDeleted_->setChecked(false);
+    }
+    showDeleted_->setEnabled(canBrowse && canListDeleted);
     candidateList_->setEnabled(canBrowse);
     const QListWidgetItem* selectedCandidate = candidateList_->currentItem();
     const bool hasExtractableSelection = selectedCandidate != nullptr
         && selectedCandidate->flags().testFlag(Qt::ItemIsSelectable)
         && selectedCandidate->data(candidate_path_role).isValid();
-    extractButton_->setEnabled(canExtract && hasExtractableSelection);
+    extractButton_->setEnabled(canBrowse && hasExtractableSelection);
     exportLocation_->setText("Output: " + exportDirectory_);
     if (busy) {
         workflowProgress_->setRange(0, 0);
@@ -653,16 +657,16 @@ void MainWindow::populateFileSystems() {
             partition.file_system.signature_found
                 ? QString::fromStdString(filerelic::describe_file_system(partition.file_system))
                 : QStringLiteral("no recognized file system");
-        const bool extractable = partition.range_valid
+        const bool supportsDeleted = partition.range_valid
             && partition.file_system.kind == filerelic::FileSystemKind::ext_family;
-        const bool supported = extractable || (partition.range_valid && partition.file_system.variant == "NTFS");
+        const bool supported = partition.range_valid && filerelic::can_read_files(partition.file_system);
         QString label = "Partition " + QString::number(partition.number)
             + " — " + fileSystem;
         if (!partition.range_valid) label += " (invalid range)";
         else if (!supported) label += " (browsing unavailable)";
         partitionSelector_->addItem(label, QVariant::fromValue<qulonglong>(partition.number));
         const int index = partitionSelector_->count() - 1;
-        partitionSelector_->setItemData(index, extractable, partition_extractable_role);
+        partitionSelector_->setItemData(index, supportsDeleted, partition_deleted_role);
         partitionSelector_->setItemData(index, supported, partition_supported_role);
         partitionSelector_->setItemData(
             index,
@@ -709,7 +713,7 @@ void MainWindow::refreshCandidates() {
 
     const auto image = nativePath(selectedImagePath_);
     const auto partition = partitionSelector_->currentData().toULongLong();
-    const bool includeDeleted = partitionSelector_->currentData(partition_extractable_role).toBool() && showDeleted_->isChecked();
+    const bool includeDeleted = partitionSelector_->currentData(partition_deleted_role).toBool() && showDeleted_->isChecked();
     pendingBrowsePath_ = path;
     setStatusMessage(includeDeleted ? "Loading folder and deleted-name candidates…"
                                     : "Loading folder…");

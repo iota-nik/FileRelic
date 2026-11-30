@@ -14,8 +14,8 @@ a log only: no card reads it.
 - "Show technical details" re-renders the same report with sector numbers, IDs and features.
 - `filerelic-gui <image>` opens and inspects an image immediately.
 - Automatically saves a versioned JSON investigation manifest after inspection, including failed inspections and their diagnostics.
-- Browses directories on detected ext2/3/4 partitions, can show deleted-name candidates, and extracts the selected file, directory, or deleted candidate to the chosen output folder.
-- Lists every non-container partition in the selector, including unsupported ones; the user can choose them and sees why browsing is unavailable. Only valid ext2/3/4 partitions are browsable.
+- Browses and extracts allocated files and folders on ext2/3/4 and TSK-enabled NTFS. Deleted-name listing and recovery are ext-only. NTFS compressed, encrypted, reparse-point, and alternate-stream reads are refused with an explanation.
+- Lists every non-container partition in the selector, including unsupported ones; the user can choose them and sees why browsing is unavailable. Only valid ext2/3/4 and TSK-readable NTFS partitions are browsable.
 - Uses the same readable foreground colors for field labels (including “Partition”) instead of allowing the desktop theme's default black text.
 - Records each extraction's status, output path, byte count, SHA-256, and notes in the same manifest.
 - Uses a dark theme and stacks output-folder, case-report, and PDF actions so their labels fit at 800×600.

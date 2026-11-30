@@ -90,8 +90,14 @@ std::string render_partition_json(const PartitionInfo& partition) {
         << "\"logical\":" << (partition.logical ? "true" : "false") << ","
         << "\"extended\":" << (partition.extended ? "true" : "false") << ","
         << "\"filesystem\":{"
-        << "\"kind\":" << "\"" << json_escape(describe_file_system(partition.file_system)) << "\""
-        << "}"
+        << "\"kind\":\"" << json_escape(describe_file_system(partition.file_system)) << "\"";
+    if (partition.file_system.kind == FileSystemKind::ntfs) {
+        const char* support = partition.range_valid && can_read_files(partition.file_system)
+            ? "NTFS (TSK: allocated file listing and extraction)"
+            : "NTFS (signature detection only)";
+        out << ",\"summary\":\"" << support << "\"";
+    }
+    out << "}"
         << "}";
     return out.str();
 }
