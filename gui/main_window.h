@@ -45,6 +45,7 @@ private slots:
     void analyzeImage();
     void chooseOutputDirectory();
     void exportCaseReport();
+    void exportPdfReport();
     void refreshCandidates();
     void navigateUp();
     void extractSelectedCandidate();
@@ -77,6 +78,7 @@ private:
     QPushButton* cancelButton_;
     std::shared_ptr<std::atomic_bool> stop_;
     QPushButton* reportButton_;
+    QPushButton* pdfButton_;
     QPushButton* destinationButton_;
     QPushButton* refreshCandidatesButton_;
     QPushButton* upDirectoryButton_;

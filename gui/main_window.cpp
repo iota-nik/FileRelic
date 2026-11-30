@@ -1,4 +1,11 @@
 #include "main_window.h"
+#include "pdf_report.h"
+
+#include <QDesktopServices>
+#include <QJsonDocument>
+#include <QJsonParseError>
+#include <QMessageBox>
+#include <QUrl>
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -188,6 +195,9 @@ MainWindow::MainWindow(QWidget* parent)
     workflowControls->setSpacing(10);
     workflowControls->addWidget(destinationButton_);
     workflowControls->addWidget(reportButton_);
+    pdfButton_ = new QPushButton("Export PDF report", this);
+    pdfButton_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
+    workflowControls->addWidget(pdfButton_);
     workflowControls->addStretch();
     imageLayout->addLayout(workflowControls);
     imageLayout->addWidget(workflowProgress_);
@@ -374,6 +384,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(analyzeButton_, &QPushButton::clicked, this, &MainWindow::analyzeImage);
     connect(destinationButton_, &QPushButton::clicked, this, &MainWindow::chooseOutputDirectory);
     connect(reportButton_, &QPushButton::clicked, this, &MainWindow::exportCaseReport);
+    connect(pdfButton_, &QPushButton::clicked, this, &MainWindow::exportPdfReport);
     connect(refreshCandidatesButton_, &QPushButton::clicked, this, &MainWindow::refreshCandidates);
     connect(upDirectoryButton_, &QPushButton::clicked, this, &MainWindow::navigateUp);
     connect(extractButton_, &QPushButton::clicked, this, &MainWindow::extractSelectedCandidate);
@@ -495,6 +506,42 @@ void MainWindow::chooseOutputDirectory() {
                                       : "Could not start saving the investigation manifest.")
                              : "Output directory ready — the investigation manifest will be saved after inspection.",
                          saved ? QString() : QStringLiteral("problem"));
+    }
+}
+
+void MainWindow::exportPdfReport() {
+    if (!haveReport_) return;
+    const QString defaultDir = exportDirectory_.isEmpty() ? QDir::homePath() : exportDirectory_;
+    const QString baseName = QFileInfo(selectedImagePath_).completeBaseName();
+    const QString suggested = QDir(defaultDir).filePath(
+        (baseName.isEmpty() ? QStringLiteral("filerelic-report") : baseName) + QStringLiteral(".pdf"));
+    const QString pdfPath = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export PDF Report"), suggested, QStringLiteral("PDF Files (*.pdf)"));
+    if (pdfPath.isEmpty()) return;
+
+    const std::string jsonText = filerelic::render_case_manifest_json(
+        report_, {QStringLiteral("FileRelic Case").toStdString(), "", defaultDir.toStdString(), {}});
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(jsonText), &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        QMessageBox::warning(this, QStringLiteral("PDF Export Failed"),
+                             QStringLiteral("Could not serialize case manifest for PDF export."));
+        return;
+    }
+
+    QString err;
+    if (!filerelic_gui::export_manifest_to_pdf(doc.object(), pdfPath, err)) {
+        QMessageBox::warning(this, QStringLiteral("PDF Export Failed"), err);
+        return;
+    }
+
+    setStatusMessage(QStringLiteral("PDF report saved to ") + pdfPath);
+    QMessageBox box(QMessageBox::Information, QStringLiteral("PDF Report Saved"),
+                    QStringLiteral("Saved PDF report to:\n%1").arg(pdfPath), QMessageBox::Ok, this);
+    QPushButton* openBtn = box.addButton(QStringLiteral("Open"), QMessageBox::ActionRole);
+    box.exec();
+    if (box.clickedButton() == openBtn) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(pdfPath));
     }
 }
 
