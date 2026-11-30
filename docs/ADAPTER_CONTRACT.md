@@ -22,14 +22,19 @@ TSK offsets to bounded `ReadOnlySource` reads; TSK never opens the image path.
 Allocated entries are recursively collected up to 100,000 records. Each record
 retains its full 64-bit MFT address, NTFS sequence number, path, type, and size.
 
+The core adapter can also read an allocated file's unnamed data in bounded
+chunks by path or by MFT address and sequence. It reports progress, honors the
+stop flag, and refuses compressed, encrypted, and reparse-point entries and
+explicit alternate stream requests.
+
 ## Rules
 
 1. Adapters read only through `ReadOnlySource` (TSK needs a custom `TSK_IMG_INFO`
    backed by it, so it never opens the path itself).
 2. TSK headers and types stay inside `src/ntfs_adapter.cpp`.
 3. Each adapter maps into FileRelic structs; unknown stays unknown.
-4. Only allocated inventory is implemented for NTFS. Deleted metadata,
-   extraction, and recovery are not supported or implied.
+4. NTFS operations require allocated metadata. Deleted metadata and recovery
+   are outside the current adapter contract.
 5. Warnings and limitations go into the report, never silently dropped.
 
 ## Deferred work

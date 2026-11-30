@@ -102,6 +102,19 @@ if(TSK_FOUND)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/ntfs_tsk_integration_test.py
                 $<TARGET_FILE:filerelic> ${MKNTFS_EXECUTABLE})
+        find_program(NTFSCP_EXECUTABLE ntfscp)
+        if(NTFSCP_EXECUTABLE)
+            add_executable(ntfs-read-test tests/ntfs_read_test.cpp)
+            target_link_libraries(ntfs-read-test PRIVATE filerelic_core)
+            if(MSVC)
+                target_compile_options(ntfs-read-test PRIVATE /UNDEBUG)
+            else()
+                target_compile_options(ntfs-read-test PRIVATE -UNDEBUG)
+            endif()
+            add_test(NAME ntfs-tsk-read
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ntfs_fixture.py
+                    $<TARGET_FILE:ntfs-read-test>)
+        endif()
     endif()
 endif()
 

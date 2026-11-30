@@ -1,6 +1,8 @@
 #include "ntfs_adapter.h"
 
 #include <algorithm>
+#include <array>
+#include <memory>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -14,9 +16,8 @@
 namespace filerelic {
 namespace {
 
-constexpr std::size_t maximum_inventory_entries = 100000;
-
 #if FILERELIC_WITH_TSK
+constexpr std::size_t maximum_inventory_entries = 100000;
 struct SourceImage {
     TSK_IMG_INFO image{};
     ReadOnlySource* source = nullptr;
@@ -143,6 +144,42 @@ TSK_WALK_RET_ENUM inventory_callback(TSK_FS_FILE* file, const char* path, void* 
     }
     return TSK_WALK_CONT;
 }
+using TskImage = std::unique_ptr<TSK_IMG_INFO, decltype(&tsk_img_close)>;
+using TskVolume = std::unique_ptr<TSK_FS_INFO, decltype(&tsk_fs_close)>;
+
+struct OpenNtfs {
+    TskImage image{nullptr, tsk_img_close};
+    TskVolume fs{nullptr, tsk_fs_close};
+
+    bool open(ReadOnlySource& source, std::uint64_t start, std::uint64_t length,
+              std::string& error) {
+        if (length == 0 || !range_fits(source.size(), start, length)
+            || length > static_cast<std::uint64_t>(std::numeric_limits<TSK_OFF_T>::max())) {
+            error = "The NTFS partition range is empty, out of bounds, or too large for TSK.";
+            return false;
+        }
+        auto context = std::make_unique<SourceImage>();
+        context->source = &source;
+        context->partition_start = start;
+        context->partition_length = length;
+        image.reset(tsk_img_open_external(context.get(), static_cast<TSK_OFF_T>(length), 512,
+                                          read_image, close_image, image_status));
+        if (!image) {
+            error = tsk_error_message("TSK could not initialize its read-only image adapter.");
+            return false;
+        }
+        const auto* image_context = context.release();
+        fs.reset(tsk_fs_open_img(image.get(), 0, TSK_FS_TYPE_NTFS));
+        if (!fs) {
+            error = image_context->read_error.empty()
+                ? tsk_error_message("TSK could not open this volume as NTFS.")
+                : image_context->read_error;
+            return false;
+        }
+        return true;
+    }
+};
+
 #endif
 
 } // namespace
@@ -157,46 +194,15 @@ bool inventory_ntfs(ReadOnlySource& source,
     error.clear();
 
 #if FILERELIC_WITH_TSK
-    if (partition_length == 0 || !range_fits(source.size(), partition_start, partition_length)
-        || partition_length > static_cast<std::uint64_t>(std::numeric_limits<TSK_OFF_T>::max())) {
-        error = "The NTFS partition range is empty, out of bounds, or too large for TSK.";
-        listing.limitation = error;
-        return false;
-    }
-
-    auto* image_context = new (std::nothrow) SourceImage;
-    if (image_context == nullptr) {
-        error = "Could not allocate the TSK image adapter.";
-        listing.limitation = error;
-        return false;
-    }
-    image_context->source = &source;
-    image_context->partition_start = partition_start;
-    image_context->partition_length = partition_length;
-
-    TSK_IMG_INFO* image = tsk_img_open_external(
-        image_context, static_cast<TSK_OFF_T>(partition_length), 512,
-        read_image, close_image, image_status);
-    if (image == nullptr) {
-        delete image_context;
-        error = tsk_error_message("TSK could not initialize its read-only image adapter.");
-        listing.limitation = error;
-        return false;
-    }
-
-    TSK_FS_INFO* file_system = tsk_fs_open_img(image, 0, TSK_FS_TYPE_NTFS);
-    if (file_system == nullptr) {
-        error = image_context->read_error.empty()
-            ? tsk_error_message("TSK could not open this volume as NTFS.")
-            : image_context->read_error;
-        tsk_img_close(image);
+    OpenNtfs volume;
+    if (!volume.open(source, partition_start, partition_length, error)) {
         listing.limitation = error;
         return false;
     }
 
     InventoryContext context{listing};
     const uint8_t walk_result = tsk_fs_dir_walk(
-        file_system, file_system->root_inum,
+        volume.fs.get(), volume.fs->root_inum,
         static_cast<TSK_FS_DIR_WALK_FLAG_ENUM>(
             TSK_FS_DIR_WALK_FLAG_ALLOC | TSK_FS_DIR_WALK_FLAG_RECURSE
             | TSK_FS_DIR_WALK_FLAG_NOORPHAN),
@@ -205,7 +211,7 @@ bool inventory_ntfs(ReadOnlySource& source,
     if (context.allocation_failure) {
         error = "Memory allocation failed while collecting the NTFS inventory.";
     } else if (walk_result != 0) {
-        const char* read_error = image_context->read_error.c_str();
+        const char* read_error = source_image(volume.image.get())->read_error.c_str();
         error = read_error[0] != '\0'
             ? read_error
             : tsk_error_message("TSK could not complete the NTFS directory walk.");
@@ -219,8 +225,6 @@ bool inventory_ntfs(ReadOnlySource& source,
         listing.limitation += "Some allocated directory names had missing or unallocated metadata and were omitted.";
     }
 
-    tsk_fs_close(file_system);
-    tsk_img_close(image);
     if (!error.empty()) {
         listing.limitation = error;
         return false;
@@ -234,6 +238,134 @@ bool inventory_ntfs(ReadOnlySource& source,
     listing.limitation = error;
     return false;
 #endif
+}
+
+ContentReadResult read_ntfs_content(ReadOnlySource& source,
+                                   std::uint64_t start, std::uint64_t length,
+                                   const std::string& path,
+                                   std::optional<NtfsFileReference> reference,
+                                   const ByteSink& sink, StopFlag stop,
+                                   const std::function<void(std::uint64_t, std::uint64_t)>& progress) {
+    ContentReadResult result;
+#if FILERELIC_WITH_TSK
+    if (stop_requested(stop)) {
+        result.error = "NTFS read cancelled.";
+        return result;
+    }
+    if (path.find(':') != std::string::npos) {
+        result.error = "NTFS alternate data streams are not supported.";
+        return result;
+    }
+    OpenNtfs volume;
+    if (!volume.open(source, start, length, result.error)) return result;
+
+    std::unique_ptr<TSK_FS_FILE, decltype(&tsk_fs_file_close)> file(
+        reference ? tsk_fs_file_open_meta(volume.fs.get(), nullptr, reference->address)
+                  : tsk_fs_file_open(volume.fs.get(), nullptr, path.c_str()),
+        tsk_fs_file_close);
+    if (!file || !file->meta || !(file->meta->flags & TSK_FS_META_FLAG_ALLOC)) {
+        result.error = "No allocated NTFS file was found at the requested path or MFT address.";
+        return result;
+    }
+    const auto* meta = file->meta;
+    if ((reference && meta->seq != reference->sequence)
+        || (!reference && file->name && file->name->meta_seq != meta->seq)) {
+        result.error = "The NTFS MFT sequence does not match the file reference.";
+        return result;
+    }
+    if (meta->flags & TSK_FS_META_FLAG_COMP) {
+        result.error = "Compressed NTFS files are not supported.";
+        return result;
+    }
+    const TSK_FS_ATTR* data = nullptr;
+    const int count = tsk_fs_file_attr_getsize(file.get());
+    for (int index = 0; index < count; ++index) {
+        const auto* attribute = tsk_fs_file_attr_get_idx(file.get(), index);
+        if (!attribute) continue;
+        if (attribute->type == TSK_FS_ATTR_TYPE_NTFS_REPARSE) {
+            result.error = "NTFS reparse points, including cloud placeholders, are not supported.";
+            return result;
+        }
+        if (attribute->type == TSK_FS_ATTR_TYPE_NTFS_SI && attribute->size >= 36) {
+            // The little-endian file attribute flags start at byte 32 of $STANDARD_INFORMATION.
+            std::array<char, 4> flags{};
+            if (tsk_fs_attr_read(attribute, 32, flags.data(), flags.size(),
+                                 TSK_FS_FILE_READ_FLAG_NONE) != static_cast<ssize_t>(flags.size())) {
+                result.error = "Could not read the NTFS file attribute flags.";
+                return result;
+            }
+            if ((flags[1] & 0x04) != 0) {
+                result.error = "NTFS reparse points, including cloud placeholders, are not supported.";
+                return result;
+            }
+            if ((flags[1] & 0x08) != 0) {
+                result.error = "Compressed NTFS files are not supported.";
+                return result;
+            }
+            if ((flags[1] & 0x40) != 0) {
+                result.error = "Encrypted NTFS files (EFS) are not supported.";
+                return result;
+            }
+        }
+        if (attribute->type == TSK_FS_ATTR_TYPE_NTFS_DATA &&
+            (!attribute->name || attribute->name[0] == '\0')) data = attribute;
+    }
+    if (meta->type != TSK_FS_META_TYPE_REG) {
+        result.error = "The NTFS entry is not a regular file.";
+        return result;
+    }
+    if (!data || data->size < 0 || data->size != meta->size) {
+        result.error = "No valid unnamed NTFS data stream was found.";
+        return result;
+    }
+    if (data->flags & TSK_FS_ATTR_ENC) {
+        result.error = "Encrypted NTFS files (EFS) are not supported.";
+        return result;
+    }
+    if (data->flags & TSK_FS_ATTR_COMP) {
+        result.error = "Compressed NTFS files are not supported.";
+        return result;
+    }
+
+    result.expected_size = static_cast<std::uint64_t>(data->size);
+    std::array<char, 64 * 1024> buffer{};
+    while (result.bytes_delivered < result.expected_size && !stop_requested(stop)) {
+        const auto size = static_cast<std::size_t>(
+            std::min<std::uint64_t>(buffer.size(), result.expected_size - result.bytes_delivered));
+        const auto bytes = tsk_fs_attr_read(data, static_cast<TSK_OFF_T>(result.bytes_delivered),
+                                           buffer.data(), size, TSK_FS_FILE_READ_FLAG_NONE);
+        if (bytes <= 0 || static_cast<std::size_t>(bytes) > size) {
+            result.error = tsk_error_message("Could not read the remaining NTFS file data.");
+            break;
+        }
+        if (stop_requested(stop)) break;
+        if (!sink(reinterpret_cast<const std::uint8_t*>(buffer.data()), static_cast<std::size_t>(bytes))) {
+            result.error = "The NTFS output could not be written.";
+            return result;
+        }
+        result.bytes_delivered += static_cast<std::uint64_t>(bytes);
+        if (progress) progress(result.bytes_delivered, result.expected_size);
+    }
+    if (stop_requested(stop)) {
+        result.error = "NTFS read cancelled.";
+    } else if (result.bytes_delivered == result.expected_size) {
+        result.status = ReadStatus::complete;
+        if (progress && result.expected_size == 0) progress(0, 0);
+        return result;
+    }
+    if (result.bytes_delivered != 0) result.status = ReadStatus::partial;
+#else
+    (void)source;
+    (void)start;
+    (void)length;
+    (void)path;
+    (void)reference;
+    (void)sink;
+    (void)stop;
+    (void)progress;
+    result.error = "This build does not include The Sleuth Kit; NTFS content is unavailable.";
+#endif
+    return result;
 }
 
 } // namespace filerelic
