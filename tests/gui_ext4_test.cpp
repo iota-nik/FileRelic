@@ -5,6 +5,9 @@
 #include <QListWidget>
 #include <QPalette>
 #include <QPixmap>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStyleOptionButton>
 #include <QTimer>
 #include <QtTest/QtTest>
 
@@ -57,6 +60,31 @@ private slots:
             window.resize(sz);
             QTest::qWait(50);
             QCOMPARE(window.size(), sz);
+            if (sz == QSize(800, 600)) {
+                auto* scroll = window.findChild<QScrollArea*>("leftScroll");
+                QVERIFY(scroll);
+                for (const QString& text : {QStringLiteral("Choose output folder"),
+                                            QStringLiteral("Export case report")}) {
+                    QPushButton* button = nullptr;
+                    for (auto* candidate : scroll->findChildren<QPushButton*>()) {
+                        if (candidate->text() == text) {
+                            button = candidate;
+                            break;
+                        }
+                    }
+                    QVERIFY2(button, qPrintable(text));
+                    const QRect bounds(button->mapTo(scroll->viewport(), QPoint()), button->size());
+                    QVERIFY2(scroll->viewport()->rect().contains(bounds),
+                             qPrintable(text + " is clipped by the viewport"));
+                    QStyleOptionButton option;
+                    option.initFrom(button);
+                    option.text = text;
+                    const QRect contents = button->style()->subElementRect(
+                        QStyle::SE_PushButtonContents, &option, button);
+                    QVERIFY2(contents.width() >= button->fontMetrics().horizontalAdvance(text),
+                             qPrintable(text + " does not fit in the button"));
+                }
+            }
             const QPixmap pix = window.grab();
             QVERIFY(!pix.isNull());
             const QString pngPath = QString("%1/gui-%2x%3.png").arg(outDir_).arg(sz.width()).arg(sz.height());

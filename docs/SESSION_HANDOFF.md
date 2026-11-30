@@ -51,10 +51,11 @@ Working:
   each extraction's status, output path, byte count, SHA-256, and notes. File extraction
   reports determinate byte progress when size is known, and cooperative cancellation is
   supported via `StopFlag` and the Cancel button (`tests/cancellation_test.cpp`).
-  The workspace is a resizable two-pane layout with scrollable controls/results, themed status
+  The dark-theme-only workspace is a resizable two-pane layout with scrollable controls/results, themed status
   states, keyboard shortcuts, and asynchronous candidate listing to keep the UI responsive.
   The partition selector includes all non-container partitions and explains unsupported
   filesystems instead of silently omitting them; only valid ext2/3/4 partitions can be browsed.
+  The output and export actions are stacked for narrow windows, and the GUI can export a native PDF.
 - Case manifest/report layer: a shared `src/case_manifest.*` helper writes a versioned JSON manifest
   from the `InspectionReport` and GUI action records; the CLI exposes `filerelic report <image> [output.json]`.
 - NTFS inventory is included in `inspect` reports when TSK is enabled; a
@@ -121,12 +122,9 @@ Windows/macOS builds, or full automated coverage of ext4 parsing and recovery.
 3. **Automated coverage:** expand beyond the CLI report smoke test to focused
    tests for ext listing, extraction, deleted recovery, bounds, and manifest
    actions.
-4. **GUI cancellation:** add cooperative cancellation only after the inspection
-   and extraction core can stop safely. The current GUI reports indeterminate
-   progress and keeps the UI responsive, but does not pretend to cancel.
-5. **PDF/report polish:** the GUI automatically writes a JSON investigation
-   manifest and updates it with extraction results. A human-readable/PDF report
-   is still a separate future deliverable.
+4. **GUI cancellation:** cooperative cancellation and extraction progress are implemented.
+5. **PDF reports:** the GUI exports a native PDF and automatically updates the
+   JSON investigation manifest with extraction results.
 6. **Regenerate diagrams** from the final code. The old class-diagram drafts were
    removed; `references/` keeps the original proposal and diagrams as source
    material (they describe XFS/Btrfs only; scope has since moved to ext4/NTFS first).
