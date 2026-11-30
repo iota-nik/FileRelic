@@ -34,3 +34,6 @@ __pycache__/
 
 # Generated deleted-file fixtures (python3 tools/create_deleted_fixture.py)
 testdata/deleted-*.raw
+
+# Generated NTFS fixture, source bytes, and ground-truth manifest
+/testdata/ntfs-generated/

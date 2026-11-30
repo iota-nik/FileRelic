@@ -105,3 +105,29 @@ FileRelic.
 File contents are checked with `python3 tools/verify_ext_content.py build/filerelic`
 (ground truth + `debugfs dump` + SHA-256). `python3 tools/create_real_ext2_fixture.py`
 adds `real-ext2-1024.raw` (about 130 MB, classic indirect blocks) to those checks.
+
+## NTFS content fixture
+
+On Linux, install ntfs-3g (including its shared library), Sleuth Kit command-line
+tools, and build FileRelic with `-DFILERELIC_REQUIRE_TSK=ON`. From the repository root:
+
+```sh
+python3 tools/create_ntfs_fixture.py
+python3 tools/verify_ntfs.py build/filerelic testdata/ntfs-generated/ntfs-fixture.json --inventory-only
+python3 tools/verify_ntfs.py build/filerelic testdata/ntfs-generated/ntfs-fixture.json
+```
+
+The generator creates a 24 MiB NTFS volume in a 25 MiB MBR disk image at sector
+2048. It works on a temporary regular file using `mkntfs`, `ntfscp`, and the
+userspace libntfs-3g API for directory creation and deletion. It never mounts a
+filesystem in the OS. The output includes a sibling JSON manifest and the source
+bytes. To generate a fresh copy, pass a new output directory as the first argument.
+
+The fixture has resident, multi-cluster, 2 MiB, empty, nested, Unicode-and-space,
+and deleted cases. The checker uses `fls` for paths, MFT addresses, and sizes,
+`istat` for allocation and storage metadata, and `icat` for bytes. It compares
+them against the source files and SHA-256 values. `--inventory-only` checks the
+visible FileRelic inspection preview. Full verification checks FileRelic's
+`ls`, `cat`, and `extract` on allocated files, using `cmp` and `sha256sum` for
+the extracted output. It currently fails because FileRelic refuses NTFS
+content extraction. The fixture's deleted file is a ground-truth check only.

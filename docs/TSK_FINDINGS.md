@@ -98,3 +98,9 @@ This is not deleted-file recovery, file-content extraction, or full NTFS support
 Before shipping, pin and review the exact TSK build and its license notices for
 each platform. Cross-check additional NTFS fixtures with `fls`/`ntfsinfo`, then
 extend browsing or content operations only as separate validated capabilities.
+
+The [NTFS content fixture](../testdata/README.md#ntfs-content-fixture) builds a
+disposable image offline. Its checker compares fls and istat metadata and icat
+bytes with known inputs, then checks the FileRelic CLI separately. The tools
+share TSK with FileRelic, so the independently generated input files are the
+reference for byte equality.
