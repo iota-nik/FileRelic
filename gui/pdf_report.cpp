@@ -24,6 +24,24 @@ QString jsonStr(const QJsonObject& obj, const char* key) {
     return {};
 }
 
+QString firstNonEmpty(const QJsonObject& obj, const char* key1, const char* key2) {
+    const QString a = jsonStr(obj, key1);
+    return a.isEmpty() ? jsonStr(obj, key2) : a;
+}
+
+QString describeFsSupport(const QString& kind) {
+    if (kind == QLatin1String("ext2") || kind == QLatin1String("ext3") || kind == QLatin1String("ext4")) {
+        return kind + QStringLiteral(" (listing, extraction, deleted recovery)");
+    }
+    if (kind == QLatin1String("NTFS") || kind == QLatin1String("ntfs")) {
+        return QStringLiteral("NTFS (signature / optional TSK inventory)");
+    }
+    if (!kind.isEmpty()) {
+        return kind + QStringLiteral(" (signature detection only)");
+    }
+    return {};
+}
+
 } // namespace
 
 bool export_manifest_to_pdf(const QJsonObject& manifest,
@@ -35,11 +53,14 @@ bool export_manifest_to_pdf(const QJsonObject& manifest,
     }
 
     const QString caseName = valOrUnrecorded(jsonStr(manifest, "case_name"));
-    const QString generatedAt = valOrUnrecorded(jsonStr(manifest, "generated_at_utc"));
+    const QString generatedAt = valOrUnrecorded(firstNonEmpty(manifest, "generated_at", "generated_at_utc"));
     const QJsonObject source = manifest.value(QStringLiteral("source")).toObject();
-    const QString srcPath = valOrUnrecorded(jsonStr(source, "path"));
-    const QString srcSize = valOrUnrecorded(jsonStr(source, "size_bytes"));
-    const QString srcSha = valOrUnrecorded(jsonStr(source, "sha256"));
+    const QString srcPath = valOrUnrecorded(
+        jsonStr(manifest, "image_path").isEmpty() ? jsonStr(source, "path") : jsonStr(manifest, "image_path"));
+    const QString srcSize = valOrUnrecorded(
+        jsonStr(manifest, "image_size_bytes").isEmpty() ? jsonStr(source, "size_bytes") : jsonStr(manifest, "image_size_bytes"));
+    const QString srcSha = valOrUnrecorded(
+        jsonStr(manifest, "image_sha256").isEmpty() ? jsonStr(source, "sha256") : jsonStr(manifest, "image_sha256"));
 
     QString html;
     html += QStringLiteral(
@@ -75,14 +96,18 @@ bool export_manifest_to_pdf(const QJsonObject& manifest,
         html += QStringLiteral("<table><tr><th width='8%'>#</th><th width='22%'>Type</th><th width='18%'>Start (bytes)</th><th width='18%'>Size (bytes)</th><th width='34%'>Filesystem / Support</th></tr>");
         for (const QJsonValue& pv : partitions) {
             const QJsonObject p = pv.toObject();
-            const QJsonObject fs = p.value(QStringLiteral("file_system")).toObject();
-            const QString fsSummary = valOrUnrecorded(jsonStr(fs, "summary"));
+            const QJsonObject fs = p.contains(QStringLiteral("filesystem"))
+                                       ? p.value(QStringLiteral("filesystem")).toObject()
+                                       : p.value(QStringLiteral("file_system")).toObject();
+            const QString fsSummaryRaw = jsonStr(fs, "summary").isEmpty()
+                                             ? describeFsSupport(jsonStr(fs, "kind"))
+                                             : jsonStr(fs, "summary");
             html += QStringLiteral("<tr><td>%1</td><td>%2</td><td>%3</td><td>%4</td><td>%5</td></tr>")
                         .arg(valOrUnrecorded(jsonStr(p, "number")),
                              valOrUnrecorded(jsonStr(p, "type_name")),
-                             valOrUnrecorded(jsonStr(p, "start_bytes")),
-                             valOrUnrecorded(jsonStr(p, "size_bytes")),
-                             fsSummary);
+                             valOrUnrecorded(firstNonEmpty(p, "start_byte", "start_bytes")),
+                             valOrUnrecorded(firstNonEmpty(p, "length_bytes", "size_bytes")),
+                             valOrUnrecorded(fsSummaryRaw));
         }
         html += QStringLiteral("</table>");
     }
@@ -115,7 +140,7 @@ bool export_manifest_to_pdf(const QJsonObject& manifest,
                              valOrUnrecorded(jsonStr(a, "status")).toUpper(),
                              valOrUnrecorded(jsonStr(a, "bytes_written")),
                              valOrUnrecorded(jsonStr(a, "sha256")),
-                             valOrUnrecorded(jsonStr(a, "notes")));
+                             valOrUnrecorded(firstNonEmpty(a, "note", "notes")));
         }
         html += QStringLiteral("</table>");
     }
