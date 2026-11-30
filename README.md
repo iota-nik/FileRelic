@@ -51,6 +51,8 @@ python3 tools/create_deleted_fixture.py     # builds testdata/deleted-fixture-10
 ./build/gui/filerelic-gui                                           # if Qt 6 was found
 ```
 
+The GUI is dark-theme only. It shows extraction progress when the size is known and supports cooperative cancellation. See the [professor demo](docs/DEMO.md).
+
 The inspector accepts regular files only and never modifies or mounts the image. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the source layout and [gui/README.md](gui/README.md) for GUI notes. The `build/` directory is ignored by Git.
 
 ## Safe practice image
