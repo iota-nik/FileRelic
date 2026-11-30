@@ -195,11 +195,15 @@ MainWindow::MainWindow(QWidget* parent)
     workflowControls->setSpacing(10);
     workflowControls->addWidget(destinationButton_);
     workflowControls->addWidget(reportButton_);
-    pdfButton_ = new QPushButton("Export PDF report", this);
-    pdfButton_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
-    workflowControls->addWidget(pdfButton_);
     workflowControls->addStretch();
     imageLayout->addLayout(workflowControls);
+    auto* pdfControls = new QHBoxLayout();
+    pdfControls->setSpacing(10);
+    pdfButton_ = new QPushButton("Export PDF report", this);
+    pdfButton_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
+    pdfControls->addWidget(pdfButton_);
+    pdfControls->addStretch();
+    imageLayout->addLayout(pdfControls);
     imageLayout->addWidget(workflowProgress_);
     workflowProgress_->setRange(0, 100);
     workflowProgress_->setValue(0);
@@ -509,6 +513,23 @@ void MainWindow::chooseOutputDirectory() {
     }
 }
 
+bool MainWindow::exportPdfToPath(const QString& pdfPath, QString& errorOut) {
+    if (!haveReport_) {
+        errorOut = QStringLiteral("No inspection report is loaded.");
+        return false;
+    }
+    const QString defaultDir = exportDirectory_.isEmpty() ? QDir::homePath() : exportDirectory_;
+    const std::string jsonText = filerelic::render_case_manifest_json(
+        report_, {QStringLiteral("FileRelic Case").toStdString(), "", defaultDir.toStdString(), caseActions_});
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(jsonText), &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        errorOut = QStringLiteral("Could not serialize case manifest for PDF export.");
+        return false;
+    }
+    return filerelic_gui::export_manifest_to_pdf(doc.object(), pdfPath, errorOut);
+}
+
 void MainWindow::exportPdfReport() {
     if (!haveReport_) return;
     const QString defaultDir = exportDirectory_.isEmpty() ? QDir::homePath() : exportDirectory_;
@@ -519,18 +540,8 @@ void MainWindow::exportPdfReport() {
         this, QStringLiteral("Export PDF Report"), suggested, QStringLiteral("PDF Files (*.pdf)"));
     if (pdfPath.isEmpty()) return;
 
-    const std::string jsonText = filerelic::render_case_manifest_json(
-        report_, {QStringLiteral("FileRelic Case").toStdString(), "", defaultDir.toStdString(), {}});
-    QJsonParseError parseErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(jsonText), &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        QMessageBox::warning(this, QStringLiteral("PDF Export Failed"),
-                             QStringLiteral("Could not serialize case manifest for PDF export."));
-        return;
-    }
-
     QString err;
-    if (!filerelic_gui::export_manifest_to_pdf(doc.object(), pdfPath, err)) {
+    if (!exportPdfToPath(pdfPath, err)) {
         QMessageBox::warning(this, QStringLiteral("PDF Export Failed"), err);
         return;
     }

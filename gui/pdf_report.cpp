@@ -130,6 +130,7 @@ bool export_manifest_to_pdf(const QJsonObject& manifest,
         "</body></html>");
 
     QPdfWriter writer(pdfPath);
+    writer.setResolution(96);
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setPageMargins(QMarginsF(15, 15, 15, 18), QPageLayout::Millimeter);
     writer.setTitle(QStringLiteral("FileRelic Investigation Report"));

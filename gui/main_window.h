@@ -39,6 +39,7 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     // Selects and inspects an image (used by `filerelic-gui <image>`).
     void loadImage(const QString& imagePath);
+    bool exportPdfToPath(const QString& pdfPath, QString& errorOut);
 
 private slots:
     void chooseImage();
