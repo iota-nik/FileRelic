@@ -1,0 +1,52 @@
+name: Native builds and packages
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            tsk: ON
+          - os: windows-2022
+            tsk: OFF
+          - os: macos-15
+            tsk: OFF
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-qpa-plugins libtsk-dev sleuthkit ntfs-3g dpkg-dev
+      - name: Install desktop Qt SDK
+        if: runner.os != 'Linux'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          cache: true
+      - name: Configure
+        run: cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DFILERELIC_REQUIRE_GUI=ON -DFILERELIC_ENABLE_TSK=${{ matrix.tsk }} -DFILERELIC_REQUIRE_TSK=${{ matrix.tsk }}
+      - name: Build
+        run: cmake --build build-native --config Release --parallel 2
+      - name: Test
+        run: ctest --test-dir build-native -C Release --output-on-failure
+      - name: Package
+        run: cpack --config build-native/CPackConfig.cmake -C Release -B dist
+      - name: Exercise installed programs from package
+        run: python tests/package_smoke.py dist
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileRelic-${{ matrix.os }}-${{ runner.arch }}
+          path: |
+            dist/*.deb
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error

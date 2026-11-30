@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FileRelic
+Comment=Inspect disk images and recover files
+Exec=filerelic-gui %f
+Icon=drive-harddisk
+Terminal=false
+Categories=Utility;System;

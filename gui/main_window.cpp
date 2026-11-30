@@ -1,6 +1,10 @@
 #include "main_window.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
@@ -38,6 +42,7 @@ constexpr int candidate_path_role = Qt::UserRole;
 constexpr int candidate_inode_role = Qt::UserRole + 1;
 constexpr int candidate_deleted_role = Qt::UserRole + 2;
 constexpr int candidate_directory_role = Qt::UserRole + 3;
+constexpr int partition_extractable_role = Qt::UserRole + 8;
 constexpr int partition_supported_role = Qt::UserRole + 4;
 constexpr int partition_explanation_role = Qt::UserRole + 5;
 
@@ -107,7 +112,7 @@ MainWindow::MainWindow(QWidget* parent)
       resultsLayout_(new QVBoxLayout(resultsContainer_)),
       inspectionWatcher_(new QFutureWatcher<filerelic::InspectionReport>(this)),
       extractionWatcher_(new QFutureWatcher<filerelic::ExtractionResult>(this)),
-      manifestWatcher_(new QFutureWatcher<QString>(this)),
+      manifestWatcher_(new QFutureWatcher<ManifestWriteResult>(this)),
       candidatesWatcher_(new QFutureWatcher<CandidateLoadResult>(this)) {
     setWindowTitle("FileRelic — Disk Image Inspector and Recovery");
     resize(1180, 780);
@@ -149,7 +154,7 @@ MainWindow::MainWindow(QWidget* parent)
     analyzeButton_->setShortcut(QKeySequence(Qt::Key_F5));
     chooseButton_->setToolTip("Choose a disk image to inspect (Ctrl+O)");
     analyzeButton_->setToolTip("Inspect the selected image (F5)");
-    reportButton_->setToolTip("Save a separate copy of the current investigation manifest");
+    reportButton_->setToolTip("Save this investigation as JSON, printable HTML or PDF");
     destinationButton_->setToolTip("Choose where manifests and extracted files are saved");
     refreshCandidatesButton_->setToolTip("Load the folder path shown here");
     upDirectoryButton_->setToolTip("Move to the parent folder (Alt+Up)");
@@ -165,6 +170,14 @@ MainWindow::MainWindow(QWidget* parent)
     controls->setSpacing(10);
     controls->addWidget(chooseButton_);
     controls->addWidget(analyzeButton_);
+    cancelButton_ = new QPushButton("Cancel", central);
+    cancelButton_->hide();
+    controls->addWidget(cancelButton_);
+    connect(cancelButton_, &QPushButton::clicked, this, [this] {
+        if (stop_) stop_->store(true);
+        cancelButton_->setEnabled(false);
+        setStatusMessage("Stopping at the next read or output chunk…");
+    });
     controls->addStretch();
     imageLayout->addWidget(imageLabel);
     imageLayout->addWidget(selectedImage_);
@@ -187,7 +200,7 @@ MainWindow::MainWindow(QWidget* parent)
     auto* browserLayout = new QVBoxLayout(browserCard);
     browserLayout->setContentsMargins(20, 18, 20, 18);
     browserLayout->setSpacing(8);
-    auto* browserLabel = new QLabel("EXT FILES AND RECOVERY CANDIDATES", browserCard);
+    auto* browserLabel = new QLabel("FILES AND RECOVERY CANDIDATES", browserCard);
     browserLabel->setObjectName("sectionLabel");
     browserLayout->addWidget(browserLabel);
     partitionSelector_->setEnabled(false);
@@ -383,7 +396,7 @@ MainWindow::MainWindow(QWidget* parent)
             this, &MainWindow::inspectionFinished);
     connect(extractionWatcher_, &QFutureWatcher<filerelic::ExtractionResult>::finished,
             this, &MainWindow::extractionFinished);
-    connect(manifestWatcher_, &QFutureWatcher<QString>::finished,
+    connect(manifestWatcher_, &QFutureWatcher<ManifestWriteResult>::finished,
             this, &MainWindow::manifestWriteFinished);
     connect(candidatesWatcher_, &QFutureWatcher<CandidateLoadResult>::finished,
             this, &MainWindow::candidatesFinished);
@@ -429,6 +442,8 @@ void MainWindow::updateWorkflowState() {
     const bool selectedPartitionSupported = partitionSelector_->currentIndex() >= 0
         && partitionSelector_->currentData(partition_supported_role).toBool();
     const bool canBrowse = havePartitions && selectedPartitionSupported && !busy;
+    cancelButton_->setVisible(inspectionWatcher_->isRunning() || extractionWatcher_->isRunning());
+    cancelButton_->setEnabled(stop_ && !stop_->load());
     chooseButton_->setEnabled(!busy);
     analyzeButton_->setEnabled(haveImage && !busy);
     destinationButton_->setEnabled(haveImage && !busy);
@@ -437,13 +452,14 @@ void MainWindow::updateWorkflowState() {
     candidatePath_->setEnabled(canBrowse);
     refreshCandidatesButton_->setEnabled(canBrowse);
     upDirectoryButton_->setEnabled(canBrowse && currentDirectory_ != "/");
-    showDeleted_->setEnabled(canBrowse);
+    const bool canExtract = canBrowse && partitionSelector_->currentData(partition_extractable_role).toBool();
+    showDeleted_->setEnabled(canExtract);
     candidateList_->setEnabled(canBrowse);
     const QListWidgetItem* selectedCandidate = candidateList_->currentItem();
     const bool hasExtractableSelection = selectedCandidate != nullptr
         && selectedCandidate->flags().testFlag(Qt::ItemIsSelectable)
         && selectedCandidate->data(candidate_path_role).isValid();
-    extractButton_->setEnabled(canBrowse && hasExtractableSelection);
+    extractButton_->setEnabled(canExtract && hasExtractableSelection);
     exportLocation_->setText("Output: " + exportDirectory_);
     if (busy) {
         workflowProgress_->setRange(0, 0);
@@ -486,11 +502,15 @@ void MainWindow::exportCaseReport() {
     if (selectedImagePath_.isEmpty() || !haveReport_) {
         return;
     }
-    const QString manifestPath = QFileDialog::getSaveFileName(
-        this,
-        "Save JSON case manifest",
-        exportDirectory_ + "/" + QFileInfo(selectedImagePath_).completeBaseName() + ".manifest.json",
-        "JSON files (*.json);;All files (*)");
+    QFileDialog dialog(this, "Export case report", exportDirectory_);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilters({"HTML report (*.html)", "PDF report (*.pdf)", "JSON manifest (*.json)"});
+    dialog.selectFile(QFileInfo(selectedImagePath_).completeBaseName() + ".report");
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
+    QString manifestPath = dialog.selectedFiles().front();
+    const QString extension = dialog.selectedNameFilter().contains("*.pdf") ? ".pdf"
+        : dialog.selectedNameFilter().contains("*.json") ? ".json" : ".html";
+    if (!manifestPath.endsWith(extension, Qt::CaseInsensitive)) manifestPath += extension;
     if (manifestPath.isEmpty()) {
         return;
     }
@@ -524,14 +544,22 @@ void MainWindow::inspectImage(const QString& imagePath) {
     clearResults();
     addResultCard("Inspection in progress", "Reading the selected image in read-only mode.");
     const std::filesystem::path nativePath = ::nativePath(imagePath);
-    inspectionWatcher_->setFuture(QtConcurrent::run([nativePath] {
-        return filerelic::inspect_image(nativePath);
+    stop_ = std::make_shared<std::atomic_bool>(false);
+    inspectionWatcher_->setFuture(QtConcurrent::run([nativePath, stop = stop_] {
+        return filerelic::inspect_image(nativePath, stop);
     }));
     updateWorkflowState();
 }
 
 void MainWindow::inspectionFinished() {
     report_ = inspectionWatcher_->result();
+    if (stop_ && stop_->load()) {
+        clearResults();
+        addResultCard("Inspection cancelled", "Select Analyze to run a new inspection.");
+        setStatusMessage("Inspection cancelled.");
+        updateWorkflowState();
+        return;
+    }
     haveReport_ = true;
     const filerelic::InspectionReport& report = report_;
     // The Advanced log is the scanner's step trace; all results shown in the
@@ -575,19 +603,21 @@ void MainWindow::populateFileSystems() {
             partition.file_system.signature_found
                 ? QString::fromStdString(filerelic::describe_file_system(partition.file_system))
                 : QStringLiteral("no recognized file system");
-        const bool supported = partition.range_valid
+        const bool extractable = partition.range_valid
             && partition.file_system.kind == filerelic::FileSystemKind::ext_family;
+        const bool supported = extractable || (partition.range_valid && partition.file_system.variant == "NTFS");
         QString label = "Partition " + QString::number(partition.number)
             + " — " + fileSystem;
         if (!partition.range_valid) label += " (invalid range)";
         else if (!supported) label += " (browsing unavailable)";
         partitionSelector_->addItem(label, QVariant::fromValue<qulonglong>(partition.number));
         const int index = partitionSelector_->count() - 1;
+        partitionSelector_->setItemData(index, extractable, partition_extractable_role);
         partitionSelector_->setItemData(index, supported, partition_supported_role);
         partitionSelector_->setItemData(
             index,
             supported ? QString() : (partition.range_valid
-                ? QStringLiteral("FileRelic can currently browse ext2/3/4 partitions only. This partition was detected as ")
+                ? QStringLiteral("Browsing is unavailable for ")
                     + fileSystem + "."
                 : QStringLiteral("This partition has an invalid or out-of-image range and cannot be opened.")),
             partition_explanation_role);
@@ -629,7 +659,7 @@ void MainWindow::refreshCandidates() {
 
     const auto image = nativePath(selectedImagePath_);
     const auto partition = partitionSelector_->currentData().toULongLong();
-    const bool includeDeleted = showDeleted_->isChecked();
+    const bool includeDeleted = partitionSelector_->currentData(partition_extractable_role).toBool() && showDeleted_->isChecked();
     pendingBrowsePath_ = path;
     setStatusMessage(includeDeleted ? "Loading folder and deleted-name candidates…"
                                     : "Loading folder…");
@@ -758,23 +788,33 @@ void MainWindow::extractSelectedCandidate() {
     const bool deleted = pendingExtractionDeleted_;
     setStatusMessage("Extracting selected item to the chosen output folder…");
     workflowProgress_->setRange(0, 0);
+    stop_ = std::make_shared<std::atomic_bool>(false);
     extractionWatcher_->setFuture(QtConcurrent::run(
-        [image, outputDirectory, partition, sourcePath, inodeNumber, deleted, isDirectory] {
+        [this, image, outputDirectory, partition, sourcePath, inodeNumber, deleted, isDirectory, stop = stop_] {
+            filerelic::ProgressCallback onProgress = [this](std::uint64_t done, std::uint64_t total) {
+                QMetaObject::invokeMethod(this, [this, done, total] {
+                    if (total > 0) {
+                        workflowProgress_->setRange(0, 100);
+                        workflowProgress_->setValue(static_cast<int>((done * 100) / total));
+                    }
+                }, Qt::QueuedConnection);
+            };
             if (deleted) {
                 return filerelic::extract_deleted_file(image, partition, sourcePath,
-                                                       inodeNumber, outputDirectory);
+                                                       inodeNumber, outputDirectory, stop, onProgress);
             }
             if (isDirectory) {
-                return filerelic::extract_directory(image, partition, sourcePath, outputDirectory);
+                return filerelic::extract_directory(image, partition, sourcePath, outputDirectory, stop, onProgress);
             }
-            return filerelic::extract_file(image, partition, sourcePath, outputDirectory);
+            return filerelic::extract_file(image, partition, sourcePath, outputDirectory, stop, onProgress);
         }));
     updateWorkflowState();
 }
 
 void MainWindow::extractionFinished() {
     const filerelic::ExtractionResult result = extractionWatcher_->result();
-    const char* status = result.read.status == filerelic::ReadStatus::complete ? "complete"
+    const bool cancelled = stop_ && stop_->load() && result.read.status != filerelic::ReadStatus::complete;
+    const char* status = cancelled ? "cancelled" : result.read.status == filerelic::ReadStatus::complete ? "complete"
         : result.read.status == filerelic::ReadStatus::partial ? "partial" : "failed";
     std::string note = result.read.error;
     for (const std::string& entry : result.read.notes) {
@@ -797,7 +837,7 @@ void MainWindow::extractionFinished() {
     });
     const bool manifestSaveStarted = saveAutomaticManifest();
     QString resultText = "Result: ";
-    resultText += result.read.status == filerelic::ReadStatus::complete ? "COMPLETE"
+    resultText += cancelled ? "CANCELLED" : result.read.status == filerelic::ReadStatus::complete ? "COMPLETE"
         : result.read.status == filerelic::ReadStatus::partial ? "PARTIAL" : "FAILED";
     if (!result.output_path.empty()) {
         resultText += "\nSaved to: " + qPath(result.output_path);
@@ -817,6 +857,8 @@ void MainWindow::extractionFinished() {
     refreshCandidates();
     if (!manifestSaveStarted) {
         setStatusMessage("Extraction finished, but could not start updating the investigation manifest.", "problem");
+    } else if (cancelled) {
+        setStatusMessage("Extraction cancelled. Completed files are in the output folder.", "warning");
     } else if (result.read.status == filerelic::ReadStatus::complete) {
         setStatusMessage("Extraction complete — saving result and SHA-256 to the investigation manifest.", "success");
     } else if (result.read.status == filerelic::ReadStatus::partial) {
@@ -848,21 +890,55 @@ void MainWindow::startManifestWrite(const QString& path,
     const std::filesystem::path output = nativePath(path);
     const filerelic::InspectionReport report = report_;
     const filerelic::CaseManifestOptions manifestOptions = options;
-    manifestWatcher_->setFuture(QtConcurrent::run([report, output, manifestOptions, path] {
-        return filerelic::write_case_manifest_json(report, output, manifestOptions)
-            ? path : QString();
+    manifestWatcher_->setFuture(QtConcurrent::run([report, output, manifestOptions, path, automatic] {
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (automatic || suffix == "json") {
+            if (filerelic::write_case_manifest_json(report, output, manifestOptions))
+                return ManifestWriteResult{path, {}};
+            return ManifestWriteResult{{}, "Could not save the manifest. Choose a writable path distinct from the image."};
+        }
+        QTemporaryDir directory;
+        const auto input = directory.filePath("case.json");
+        if (!directory.isValid() ||
+            !filerelic::write_case_manifest_json(report, nativePath(input), manifestOptions))
+            return ManifestWriteResult{{}, "Could not prepare the case manifest for export."};
+        const auto installed = QDir(QCoreApplication::applicationDirPath())
+                                   .filePath(QStringLiteral(FILERELIC_REPORT_HELPER_RELATIVE));
+        const auto helper = QFileInfo(installed).isFile() ? installed
+            : QStringLiteral(FILERELIC_REPORT_HELPER_SOURCE);
+        if (!QFileInfo(helper).isFile())
+            return ManifestWriteResult{{}, "The FileRelic report exporter is missing from this installation."};
+        QStringList args;
+#ifdef Q_OS_WIN
+        QString python = QStandardPaths::findExecutable("py");
+        if (!python.isEmpty()) args << "-3";
+        else python = QStandardPaths::findExecutable("python");
+#else
+        const QString python = QStandardPaths::findExecutable("python3");
+#endif
+        if (python.isEmpty()) return ManifestWriteResult{{}, "Install Python 3 to export HTML or PDF."};
+        QProcess process;
+        args << helper << input << path;
+        process.start(python, args);
+        if (!process.waitForStarted() || !process.waitForFinished(-1))
+            return ManifestWriteResult{{}, process.errorString()};
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+            return ManifestWriteResult{{}, error.isEmpty() ? QStringLiteral("Report conversion failed.") : error};
+        }
+        return ManifestWriteResult{path, {}};
     }));
-    setStatusMessage(automatic ? "Saving investigation manifest…" : "Exporting case manifest…");
+    setStatusMessage(automatic ? "Saving investigation manifest…" : "Exporting case report…");
     updateWorkflowState();
 }
 
 void MainWindow::manifestWriteFinished() {
-    const QString writtenPath = manifestWatcher_->result();
-    if (writtenPath.isEmpty()) {
+    const auto result = manifestWatcher_->result();
+    if (!result.error.isEmpty()) {
         if (pendingManifestAutomatic_) automaticManifestPath_.clear();
-        setStatusMessage("Could not write the case manifest. Check the output path and permissions.", "problem");
+        setStatusMessage(result.error, "problem");
     } else {
-        setStatusMessage("Case manifest saved to " + writtenPath, "success");
+        setStatusMessage("Case report saved to " + result.path, "success");
     }
     updateWorkflowState();
 }

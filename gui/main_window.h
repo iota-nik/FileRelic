@@ -9,6 +9,11 @@
 #include "image_inspector.h"
 #include "volume_access.h"
 
+struct ManifestWriteResult {
+    QString path;
+    QString error;
+};
+
 struct CandidateLoadResult {
     filerelic::ListingResult live;
     filerelic::DeletedListingResult deleted;
@@ -69,6 +74,8 @@ private:
     QLabel* status_;
     QPushButton* chooseButton_;
     QPushButton* analyzeButton_;
+    QPushButton* cancelButton_;
+    std::shared_ptr<std::atomic_bool> stop_;
     QPushButton* reportButton_;
     QPushButton* destinationButton_;
     QPushButton* refreshCandidatesButton_;
@@ -87,7 +94,7 @@ private:
     QVBoxLayout* resultsLayout_;
     QFutureWatcher<filerelic::InspectionReport>* inspectionWatcher_;
     QFutureWatcher<filerelic::ExtractionResult>* extractionWatcher_;
-    QFutureWatcher<QString>* manifestWatcher_;
+    QFutureWatcher<ManifestWriteResult>* manifestWatcher_;
     QFutureWatcher<CandidateLoadResult>* candidatesWatcher_;
     QString selectedImagePath_;
     QString exportDirectory_;
