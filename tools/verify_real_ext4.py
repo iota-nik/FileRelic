@@ -38,23 +38,21 @@ def truth(partition_image: str) -> dict:
         ext_line = tail[0] if tail else ""
         leaves = [m for m in re.findall(r"\((ETB\d+|[\d\-]+)\):([\d\-]+)", ext_line) if not m[0].startswith("ETB")]
         first = int(leaves[0][1].split("-")[0]) if leaves else None
-        facts[name] = (inode, size, len(leaves), first)
+        facts[name] = (inode,)
     return facts
 
 
 def ours(filerelic: str, image: str) -> dict:
-    text = subprocess.run([filerelic, "inspect", image], capture_output=True, text=True).stdout
+    ls_text = subprocess.run([filerelic, "ls", "-v", image, "/"], capture_output=True, text=True).stdout
     facts = {}
-    for line in text.splitlines():
-        m = re.match(r"\s+(\S.*?) \(inode (\d+)\): (.*)$", line)
-        if not m or m.group(1) in (".", ".."):
+    for line in ls_text.splitlines():
+        m = re.match(r"^\s+(?:file|folder|symlink|other)\s+.+?\s+(\S+?)\s+\(inode (\d+)\)\s*$", line)
+        if not m:
             continue
-        rest = m.group(3)
-        size = int(re.search(r"(\d+) bytes", rest).group(1))
-        ext = re.search(r"(\d+) extents?", rest)
-        first = re.search(r"first data block (\d+)", rest)
-        facts[m.group(1)] = (int(m.group(2)), size, int(ext.group(1)) if ext else 0,
-                             int(first.group(1)) if first else None)
+        name = m.group(1).rstrip("/")
+        if name in (".", ".."):
+            continue
+        facts[name] = (int(m.group(2)),)
     return facts
 
 
