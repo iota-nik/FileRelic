@@ -87,5 +87,9 @@ deprecated alias for `inspect`.
 
 Real-image validation: `tools/create_real_ext4_fixture.py` and `tools/verify_real_ext4.py` (compare with `debugfs`). Deleted-file cases: `tools/create_deleted_fixture.py` (journal-recovery and reused-block fixtures with known SHA-256 values).
 
+File extraction writes into a private staging directory on the destination
+filesystem. Publishing uses an atomic hard link so concurrent writers cannot
+replace an existing file. Incomplete reads are published with a `.partial` suffix.
+
 See [ADAPTER_CONTRACT.md](ADAPTER_CONTRACT.md) for the implemented TSK adapter
 boundary and its current NTFS read limits.

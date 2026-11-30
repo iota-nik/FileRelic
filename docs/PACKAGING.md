@@ -1,6 +1,6 @@
 # Build and install FileRelic
 
-Run the commands below at the root of a source checkout. A release build needs a C++17 compiler, CMake, and Qt 6 Widgets and Concurrent. Windows and macOS desktop packages use Qt 6.5 or later. On Ubuntu, install `qt6-base-dev`, `qt6-qpa-plugins`, `build-essential`, `cmake`, and `dpkg-dev`. For optional NTFS inventory, add `libtsk-dev`, `pkg-config`, `ntfs-3g`, and `sleuthkit`.
+Run the commands below at the root of a source checkout. A release build needs a C++17 compiler, CMake, and Qt 6 Widgets and Concurrent. Windows and macOS desktop packages use Qt 6.5 or later. On Ubuntu, install `qt6-base-dev`, `qt6-qpa-plugins`, `build-essential`, `cmake`, and `dpkg-dev`. For optional NTFS inventory and allocated content extraction, add `libtsk-dev`, `pkg-config`, `ntfs-3g`, and `sleuthkit`.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFILERELIC_REQUIRE_GUI=ON
@@ -24,6 +24,6 @@ An installed copy of the practice images is included under `share/filerelic/test
 
 The native GitHub Actions workflow builds the CLI and GUI, runs CTest, creates a package, extracts it into a temporary directory, and exercises the installed demo and GUI inspection. A successful GUI check requires the application to open the shipped ext fixture and produce a readable investigation manifest. Download the packages from the workflow run's artifacts. The workflow runs on pushes, pull requests, and manual dispatch. Check the results for the commit you plan to distribute.
 
-Linux CI requests TSK inventory explicitly. Windows and macOS CI exercise the build with TSK disabled, which supports ext recovery and NTFS signature detection. Those archives are unsigned development packages. Signing and notarization require the distributor's credentials.
+Linux CI enables TSK-backed NTFS inventory and extraction explicitly. Windows and macOS CI exercise the build with TSK disabled, which supports ext recovery and NTFS signature detection. Those archives are unsigned development packages. Signing and notarization require the distributor's credentials.
 
 Windows/macOS runtime bundling uses the [Qt deployment script](https://doc.qt.io/qt-6/qt-generate-deploy-app-script.html). The Debian package discovers linked library dependencies with [CPack's DEB generator](https://cmake.org/cmake/help/latest/cpack_gen/deb.html).

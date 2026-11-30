@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -21,6 +22,7 @@ struct OpenedVolume {
     std::unique_ptr<PartitionSource> partition;
     std::unique_ptr<ExtVolume> volume;
     FileSystemInfo info;
+    bool ntfs = false;
     std::uint64_t start = 0;
     std::uint64_t length = 0;
     std::uint64_t partition_number = 0;
@@ -76,7 +78,8 @@ OpenedVolume open_volume(const std::filesystem::path& image, std::uint64_t parti
     }
     if (!chosen->range_valid || (info.kind != FileSystemKind::ext_family && !can_read_files(info))) {
         opened.error = "partition " + std::to_string(chosen->number)
-            + " is not an ext2/3/4 file system that FileRelic can read (found: "
+            + (allocated ? " does not contain a supported readable file system (found: "
+                         : " is not an ext2/3/4 file system that FileRelic can read (found: ")
             + chosen->file_system.label + ")";
         return opened;
     }
@@ -90,7 +93,10 @@ OpenedVolume open_volume(const std::filesystem::path& image, std::uint64_t parti
     opened.partition_number = chosen->number;
     opened.start = chosen->start_byte;
     opened.length = chosen->length_bytes;
-    if (info.kind == FileSystemKind::ntfs) return opened;
+    if (info.kind == FileSystemKind::ntfs) {
+        opened.ntfs = true;
+        return opened;
+    }
     opened.partition = std::make_unique<PartitionSource>(*opened.source, chosen->start_byte, chosen->length_bytes);
     opened.volume = ExtVolume::open(*opened.partition, chosen->start_byte, opened.info, error);
     if (!opened.volume) {
@@ -129,30 +135,65 @@ std::string safe_output_name(const std::string& raw) {
             break;
         }
     }
-    if (name.size() > 200) name.resize(200);
+    if (name.size() > 200) {
+        std::size_t boundary = 200;
+        while (boundary > 0 && (static_cast<unsigned char>(name[boundary]) & 0xC0) == 0x80) --boundary;
+        if (boundary == 0) return "file";
+        name.resize(boundary);
+    }
     return name;
 }
 
+std::filesystem::path partial_name(std::filesystem::path path) {
+    path += ".partial";
+    return path;
+}
+
 std::filesystem::path unique_path(const std::filesystem::path& directory, const std::string& name) {
-    std::error_code error;
-    std::filesystem::path candidate = directory / name;
-    const auto taken = [&](const std::filesystem::path& path) {
-        return std::filesystem::exists(path, error) || std::filesystem::exists(path.string() + ".partial", error);
+    const auto original = std::filesystem::u8path(name);
+    const auto taken = [](const std::filesystem::path& path) {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        return status.type() != std::filesystem::file_type::not_found;
     };
-    if (!taken(candidate)) {
-        return candidate;
-    }
-    const std::filesystem::path original(name);
-    const std::string stem = original.stem().string();
-    const std::string extension = original.extension().string();
+    auto candidate = directory / original;
+    if (!taken(candidate) && !taken(partial_name(candidate))) return candidate;
+
     for (int counter = 1; counter < 10000; ++counter) {
-        candidate = directory / (stem + " (" + std::to_string(counter) + ")" + extension);
-        if (!taken(candidate)) {
-            return candidate;
-        }
+        auto sibling = original.stem();
+        sibling += " (" + std::to_string(counter) + ")";
+        sibling += original.extension();
+        candidate = directory / sibling;
+        if (!taken(candidate) && !taken(partial_name(candidate))) return candidate;
     }
     return {};
 }
+
+struct OutputStaging {
+    std::filesystem::path directory;
+
+    explicit OutputStaging(const std::filesystem::path& parent, std::error_code& error) {
+        static std::atomic<unsigned long long> sequence{0};
+        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            auto candidate = parent / (".filerelic-output-" + std::to_string(tick)
+                                       + "-" + std::to_string(sequence++));
+            if (std::filesystem::create_directory(candidate, error)) {
+                directory = std::move(candidate);
+                return;
+            }
+            if (error && error != std::errc::file_exists) return;
+        }
+    }
+
+    ~OutputStaging() {
+        if (!directory.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(directory / "payload.partial", ignored);
+            std::filesystem::remove(directory, ignored);
+        }
+    }
+};
 
 } // namespace
 
@@ -264,7 +305,7 @@ FileReadSummary read_file(const std::filesystem::path& image,
                           ProgressCallback progress) {
     FileReadSummary summary;
     OpenedVolume opened = open_volume(image, partition_number, stop, nullptr, true);
-    if (opened.source && !opened.volume && opened.error.empty()) {
+    if (opened.ntfs) {
         Sha256 hasher;
         const ContentReadResult content = read_ntfs_content(
             *opened.source, opened.start, opened.length, normalize(path), std::nullopt,
@@ -450,8 +491,7 @@ namespace {
 
 // Shared by extract_file and extract_deleted_file: picks a safe output name,
 // writes "<name>.partial", and finalizes only when the read was complete.
-ExtractionResult extract_common(const std::filesystem::path& image,
-                                const std::string& path,
+ExtractionResult extract_common(const std::string& path,
                                 const std::filesystem::path& output_directory,
                                 const std::function<FileReadSummary(const ByteSink&)>& reader, StopFlag stop) {
     ExtractionResult result;
@@ -471,23 +511,17 @@ ExtractionResult extract_common(const std::filesystem::path& image,
         result.read.error = "cannot use output directory: " + output_directory.string();
         return result;
     }
-    const std::filesystem::path final_path = unique_path(output_directory, safe_output_name(leaf));
-    if (final_path.empty()) {
-        result.read.error = "could not find a free output file name";
+    // Stage within the destination filesystem. Never open a name supplied by
+    // an existing destination entry, including regular files and symlinks.
+    OutputStaging staging(output_directory, error);
+    if (staging.directory.empty()) {
+        result.read.error = "could not create a staging directory for extraction";
         return result;
     }
-    const std::filesystem::path partial_path = final_path.string() + ".partial";
-    // Never let the output land on the evidence image itself.
-    if (std::filesystem::exists(image, error)
-        && (std::filesystem::equivalent(image, final_path, error)
-            || std::filesystem::equivalent(image, partial_path, error))) {
-        result.read.error = "refusing to write over the source image";
-        return result;
-    }
-
-    std::ofstream output(partial_path, std::ios::binary | std::ios::trunc);
+    const auto staged_file = staging.directory / "payload.partial";
+    std::ofstream output(staged_file, std::ios::binary);
     if (!output) {
-        result.read.error = "could not create output file: " + partial_path.string();
+        result.read.error = "could not create a staging file for extraction";
         return result;
     }
     result.read = reader([&output, &stop](const std::uint8_t* data, std::size_t length) {
@@ -497,30 +531,35 @@ ExtractionResult extract_common(const std::filesystem::path& image,
     });
     output.close();
     if (stop_requested(stop)) {
-        std::filesystem::remove(partial_path, error);
         result.read = {};
-        result.read.error = error ? "Cancelled; could not remove incomplete output" : "Extraction cancelled";
-        if (error) result.output_path = partial_path;
+        result.read.error = "Extraction cancelled";
         return result;
     }
-    if (output.fail() && result.read.status == ReadStatus::complete) {
+    if (output.fail()) {
         result.read.status = ReadStatus::failed;
         result.read.error = "the output file could not be written completely";
     }
+    if (result.read.status == ReadStatus::failed) return result;
 
-    if (result.read.status == ReadStatus::complete) {
-        std::filesystem::rename(partial_path, final_path, error);
-        if (error) {
-            result.read.status = ReadStatus::failed;
-            result.read.error = "could not finalize output file: " + error.message();
-            result.output_path = partial_path;
-        } else {
-            result.output_path = final_path;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        const auto final_path = unique_path(output_directory, safe_output_name(leaf));
+        if (final_path.empty()) {
+            result.read.error = "could not find a free output file name";
+            break;
         }
-    } else if (result.read.status == ReadStatus::partial) {
-        result.output_path = partial_path;          // kept, clearly marked incomplete
-    } else {
-        std::filesystem::remove(partial_path, error);
+        const auto destination = result.read.status == ReadStatus::partial
+            ? partial_name(final_path) : final_path;
+        // Publishing a link is atomic and fails if the name already exists.
+        std::filesystem::create_hard_link(staged_file, destination, error);
+        if (!error) {
+            result.output_path = destination;
+            return result;
+        }
+        if (error != std::errc::file_exists) break;
+    }
+    result.read.status = ReadStatus::failed;
+    if (result.read.error.empty() || error) {
+        result.read.error = "could not publish output without overwriting: " + error.message();
     }
     return result;
 }
@@ -532,7 +571,7 @@ ExtractionResult extract_file(const std::filesystem::path& image,
                               const std::string& path,
                               const std::filesystem::path& output_directory, StopFlag stop,
                               ProgressCallback progress) {
-    return extract_common(image, path, output_directory, [&](const ByteSink& sink) {
+    return extract_common(path, output_directory, [&](const ByteSink& sink) {
         return read_file(image, partition_number, path, sink, stop, progress);
     }, stop);
 }
@@ -606,6 +645,7 @@ ExtractionResult extract_directory(const std::filesystem::path& image,
             }
             if (child.read.status == ReadStatus::partial) {
                 result.read.status = ReadStatus::partial;
+                if (result.read.error.empty()) result.read.error = child.read.error;
             }
         } else if (entry.inode.kind == InodeKind::regular_file) {
             const ExtractionResult child = extract_file(image, partition_number, child_path, output_directory, stop, child_progress);
@@ -616,6 +656,7 @@ ExtractionResult extract_directory(const std::filesystem::path& image,
             }
             if (child.read.status == ReadStatus::partial) {
                 result.read.status = ReadStatus::partial;
+                if (result.read.error.empty()) result.read.error = child.read.error;
             }
         }
     }
@@ -630,7 +671,7 @@ ExtractionResult extract_deleted_file(const std::filesystem::path& image,
                                       std::uint32_t inode_number,
                                       const std::filesystem::path& output_directory, StopFlag stop,
                                       ProgressCallback progress) {
-    return extract_common(image, path, output_directory, [&](const ByteSink& sink) {
+    return extract_common(path, output_directory, [&](const ByteSink& sink) {
         return read_deleted_file(image, partition_number, path, inode_number, sink, stop, progress);
     }, stop);
 }

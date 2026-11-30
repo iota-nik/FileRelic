@@ -125,6 +125,13 @@ if(TSK_FOUND)
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ntfs_fixture.py
                         ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_ntfs.py
                         $<TARGET_FILE:filerelic>)
+                find_program(NTFSTRUNCATE_EXECUTABLE ntfstruncate)
+                if(NTFSTRUNCATE_EXECUTABLE)
+                    add_test(NAME ntfs-tsk-special-streams
+                        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ntfs_fixture.py
+                            ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ntfs_special_streams_test.py
+                            $<TARGET_FILE:filerelic>)
+                endif()
             endif()
         endif()
     endif()

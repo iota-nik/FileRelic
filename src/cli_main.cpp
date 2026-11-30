@@ -146,8 +146,8 @@ void print_extract_help(std::ostream& out) {
     out << "Usage: filerelic extract [--partition N] [--deleted [--inode N]] <image> <path> <outdir>\n\n"
         << "Copies one file or one directory tree out of the image into <outdir>\n"
         << "(created if needed). Never overwrites an existing file and never writes\n"
-        << "into the image. The copy is written as <name>.partial and renamed only when\n"
-        << "it is complete. The SHA-256 identifies the OUTPUT bytes; it does not prove\n"
+        << "into the image. File copies are staged before publishing, and incomplete\n"
+        << "reads use <name>.partial. The SHA-256 identifies the OUTPUT bytes; it does not prove\n"
         << "the recovery is complete or identical to the original file.\n\n"
         << "  -d, --deleted       <path> is a DELETED ext name (folder + name, see 'ls --deleted').\n"
         << "                      FileRelic uses the deleted inode's block map or, if the\n"
@@ -518,13 +518,15 @@ int run_extract(const std::vector<std::string_view>& args) {
     };
 
     filerelic::ExtractionResult result;
+    bool directory = false;
     if (parsed.deleted) {
         result = filerelic::extract_deleted_file(parsed.positional[0], parsed.partition,
                                                parsed.positional[1], parsed.inode, parsed.positional[2],
                                                sig_guard.stop, on_progress);
     } else {
         const auto listing = filerelic::list_path(parsed.positional[0], parsed.partition, parsed.positional[1], sig_guard.stop);
-        if (listing.ok && listing.kind == filerelic::InodeKind::directory) {
+        directory = listing.ok && listing.kind == filerelic::InodeKind::directory;
+        if (directory) {
             result = filerelic::extract_directory(parsed.positional[0], parsed.partition,
                                                  parsed.positional[1], parsed.positional[2],
                                                  sig_guard.stop, on_progress);
@@ -542,6 +544,13 @@ int run_extract(const std::vector<std::string_view>& args) {
     std::cout << (parsed.deleted ? "Recovered deleted " : "Extracted ") << parsed.positional[1] << " from partition "
               << result.read.partition_number << "\n"
               << "Saved to: " << result.output_path.string() << '\n';
+    if (directory) {
+        std::cout << "Result:   "
+                  << (result.read.status == filerelic::ReadStatus::complete ? "COMPLETE" : "PARTIAL")
+                  << "\nDirectory trees have no aggregate SHA-256.\n";
+        if (!result.read.error.empty()) std::cout << "Problem:  " << result.read.error << '\n';
+        return result.read.status == filerelic::ReadStatus::complete ? exit_ok : exit_failed;
+    }
     print_read_summary(result.read, std::cout);
     std::cout << "\nNote: the SHA-256 fingerprint describes the saved bytes only. It cannot prove\n"
               << "the file matches what the original owner had.\n";

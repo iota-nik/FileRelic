@@ -1,6 +1,6 @@
 # Filesystem adapter boundary
 
-Status: **implemented for allocated NTFS inventory.** TSK remains private to
+Status: **implemented for allocated NTFS inventory and content.** TSK remains private to
 `src/ntfs_adapter.cpp`; public result models and UI code use FileRelic types.
 
 ## What exists today
@@ -41,7 +41,7 @@ explicit alternate stream requests.
 
 - Does the ext reader become a "builtin" adapter, or stay a teaching fixture reader?
 - Callback vs. vector for large directory listings?
-- NTFS path browsing and file-content access require additional adapter APIs and fixtures.
+- Validate more NTFS layouts and assess deleted-entry support independently.
 
 The adapter was validated against TSK 4.11.1. CMake discovers TSK through pkg-config
 and requires 4.11.1 or newer. See `docs/TSK_FINDINGS.md` for dependency and license
